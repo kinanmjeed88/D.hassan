@@ -1,18 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildPanel } from '@/core/panel';
-import { hasErrors, validatePatient, type PatientInfo } from '@/core/report';
+import { hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
+import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
 import { useStudio } from '@/ui/hooks/useStudio';
 import { ArchiveView } from '@/ui/components/ArchiveView';
+import { EditableSheet, type BoxHeights } from '@/ui/components/EditableSheet';
+import { SheetPreview } from '@/ui/components/SheetPreview';
 import { FilterPicker } from '@/ui/components/FilterPicker';
 import { ParameterGrid } from '@/ui/components/ParameterGrid';
 import { PatientForm } from '@/ui/components/PatientForm';
-import { ReportPreview } from '@/ui/components/ReportPreview';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { isRtl, t } from '@/ui/i18n';
 
 type View = 'archive' | 'editor' | 'settings';
+
+/** Nav labels for the two content-entry modes. */
+function modeLabel(mode: EditorMode, language: 'en' | 'ar'): string {
+  return mode === 'sheet' ? t('modeSheet', language) : t('modeForm', language);
+}
+
+const DEFAULT_BOX_HEIGHTS: BoxHeights = {
+  report: NARRATIVE_BOXES.report.height,
+  conclusion: NARRATIVE_BOXES.conclusion.height,
+};
 
 export function App(): JSX.Element {
   const platform = useMemo(() => getPlatform(), []);
@@ -22,13 +34,15 @@ export function App(): JSX.Element {
   const [view, setView] = useState<View>('archive');
 
   const report = state.activeReport;
+  const reportId = report?.id;
+  const mode: EditorMode = report?.mode ?? 'sheet';
+  const boxHeights: BoxHeights = report?.boxHeights ?? DEFAULT_BOX_HEIGHTS;
 
   useEffect(() => {
     document.documentElement.lang = language;
     document.documentElement.dir = rtl ? 'rtl' : 'ltr';
   }, [language, rtl]);
 
-  const reportId = report?.id;
   useEffect(() => {
     if (reportId) setView('editor');
   }, [reportId]);
@@ -37,7 +51,7 @@ export function App(): JSX.Element {
   const toastId = state.toast?.id;
   useEffect(() => {
     if (toastId === undefined) return;
-    const timer = setTimeout(dismissToast, 6000);
+    const timer = setTimeout(dismissToast, 6500);
     return () => clearTimeout(timer);
   }, [dismissToast, toastId]);
 
@@ -50,27 +64,67 @@ export function App(): JSX.Element {
   }, [report]);
 
   const patientErrors = report ? validatePatient(report.patient) : {};
+  const blockers = !report || hasErrors(validatePatient(report.patient));
+
+  // ------------------------------------------------------------- callbacks
+  const patchReport = actions.patchReport;
 
   const updatePatient = useCallback(
     (patch: Partial<PatientInfo>) => {
-      actions.patchReport((current) => ({ ...current, patient: { ...current.patient, ...patch } }));
+      patchReport((current) => ({ ...current, patient: { ...current.patient, ...patch } }));
     },
-    [actions],
+    [patchReport],
   );
 
-  const updateFinding = useCallback(
-    (fieldId: string, patch: { value?: string; note?: string }) => {
-      actions.patchReport((current) => {
-        const existing = current.findings.find((finding) => finding.fieldId === fieldId);
-        const next = existing
-          ? current.findings.map((finding) =>
-              finding.fieldId === fieldId ? { ...finding, ...patch } : finding,
-            )
-          : [...current.findings, { fieldId, value: patch.value ?? '', note: patch.note ?? '' }];
-        return { ...current, findings: next };
+  const updateNarrative = useCallback(
+    (patch: { report?: string; conclusion?: string }) => {
+      patchReport((current) => ({
+        ...current,
+        reportText: patch.report ?? current.reportText,
+        conclusion: patch.conclusion ?? current.conclusion,
+      }));
+    },
+    [patchReport],
+  );
+
+  const updateFindingValue = useCallback(
+    (fieldId: string, value: string) => {
+      patchReport((current) => {
+        const exists = current.findings.some((finding) => finding.fieldId === fieldId);
+        const findings = exists
+          ? current.findings.map((finding) => (finding.fieldId === fieldId ? { ...finding, value } : finding))
+          : [...current.findings, { fieldId, value, note: '' }];
+        return { ...current, findings };
       });
     },
-    [actions],
+    [patchReport],
+  );
+
+  const updateFindingNote = useCallback(
+    (fieldId: string, note: string) => {
+      patchReport((current) => {
+        const exists = current.findings.some((finding) => finding.fieldId === fieldId);
+        const findings = exists
+          ? current.findings.map((finding) => (finding.fieldId === fieldId ? { ...finding, note } : finding))
+          : [...current.findings, { fieldId, value: '', note }];
+        return { ...current, findings };
+      });
+    },
+    [patchReport],
+  );
+
+  const updateBoxHeights = useCallback(
+    (next: BoxHeights) => {
+      patchReport((current) => ({ ...current, boxHeights: next }));
+    },
+    [patchReport],
+  );
+
+  const setMode = useCallback(
+    (next: EditorMode) => {
+      patchReport((current) => ({ ...current, mode: next }));
+    },
+    [patchReport],
   );
 
   const handleNew = useCallback(() => {
@@ -90,7 +144,7 @@ export function App(): JSX.Element {
     if (
       state.dirty &&
       !window.confirm(
-        language === 'ar' ? 'تغييرات غير محفوظة. هل تريد الخروج؟' : 'Unsaved changes. Leave anyway?',
+        language === 'ar' ? 'توجد تغييرات غير محفوظة. هل تريد الخروج؟' : 'Unsaved changes. Leave anyway?',
       )
     ) {
       return;
@@ -107,15 +161,19 @@ export function App(): JSX.Element {
     [actions, state.settings.rememberLastFilter],
   );
 
-  const missingFields = report ? report.findings.filter((finding) => finding.value.trim() === '').length : 0;
-  const blockers = report ? hasErrors(validatePatient(report.patient)) : true;
+  const filled = report ? report.findings.filter((finding) => finding.value.trim() !== '').length : 0;
+  const detailsFilled = report
+    ? [report.patient.name, report.patient.age, report.patient.studyDate, report.patient.referredBy].filter(
+        (value) => value.trim() !== '',
+      ).length
+    : 0;
 
   return (
-    <div className="app" dir={rtl ? 'rtl' : 'ltr'}>
+    <div className="app">
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
-            <HeartMark />
+            <AppMark />
           </span>
           <div className="brand-text">
             <strong>{t('appName', language)}</strong>
@@ -124,6 +182,7 @@ export function App(): JSX.Element {
         </div>
 
         <div className="searchbar">
+          <SearchIcon />
           <input
             type="search"
             value={state.query}
@@ -188,42 +247,21 @@ export function App(): JSX.Element {
 
         {view === 'editor' && report ? (
           <div className="editor">
-            <div className="editor-toolbar">
-              <button type="button" className="button ghost" onClick={handleBack}>
-                ← {t('back', language)}
-              </button>
-              <span className={`save-state${state.dirty ? ' is-dirty' : ''}`}>
-                {state.dirty ? t('unsaved', language) : t('saved', language)}
-              </span>
-              <div className="spacer" />
-              <button
-                type="button"
-                className="button"
-                onClick={() => void actions.saveReport()}
-                disabled={state.busy || blockers}
-              >
-                {state.busy ? t('saving', language) : t('save', language)}
-              </button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => void actions.exportImage()}
-                disabled={state.busy || blockers}
-              >
-                {t('exportImage', language)}
-              </button>
-              <button
-                type="button"
-                className="button primary"
-                onClick={() => void actions.exportWord()}
-                disabled={state.busy || blockers}
-                title={blockers ? t('requiredField', language) : undefined}
-              >
-                {t('exportWord', language)}
-              </button>
-            </div>
+            <ActionBar
+              language={language}
+              mode={mode}
+              dirty={state.dirty}
+              busy={state.busy}
+              blockers={blockers}
+              imageScale={state.settings.imageScale}
+              onBack={handleBack}
+              onMode={setMode}
+              onSave={() => void actions.saveReport()}
+              onExportImage={() => void actions.exportImage()}
+              onExportWord={() => void actions.exportWord()}
+            />
 
-            <div className="editor-grid">
+            <div className={`editor-grid${mode === 'sheet' ? ' sheet-mode' : ''}`}>
               <div className="editor-form">
                 <section className="card">
                   <h2 className="card-title">{t('patient', language)}</h2>
@@ -244,8 +282,9 @@ export function App(): JSX.Element {
                   <div className="card-title-row">
                     <h2 className="card-title">{t('parameters', language)}</h2>
                     <span className="muted">
-                      {report.findings.length - missingFields}/{report.findings.length}{' '}
-                      {language === 'ar' ? 'مكتمل' : 'filled'}
+                      {filled}/{report.findings.length} {language === 'ar' ? 'مكتمل' : 'filled'}
+                      {' · '}
+                      {detailsFilled}/4 {language === 'ar' ? 'بيانات' : 'details'}
                     </span>
                   </div>
                   <ParameterGrid
@@ -261,13 +300,18 @@ export function App(): JSX.Element {
                     }}
                     fields={panel.flatMap((section) => section.rows.map((row) => row.field))}
                     language={language}
-                    onChange={(fieldId, value) => updateFinding(fieldId, { value })}
-                    onNoteChange={(fieldId, note) => updateFinding(fieldId, { note })}
+                    onChange={updateFindingValue}
+                    onNoteChange={updateFindingNote}
                   />
                 </section>
 
                 <section className="card">
-                  <h2 className="card-title">{t('narrative', language)}</h2>
+                  <div className="card-title-row">
+                    <h2 className="card-title">{t('narrative', language)}</h2>
+                    <span className="muted">
+                      {t('boxHeight', language)}: {boxHeights.report}px
+                    </span>
+                  </div>
                   <textarea
                     className="textarea"
                     rows={7}
@@ -277,30 +321,71 @@ export function App(): JSX.Element {
                         ? 'وصف النتائج…\nمثال: البطين الأيسر بحجم طبيعي ووظيفة انقباضية طبيعية.'
                         : 'Findings…\ne.g. Normal LV size and systolic function. No RWMA.'
                     }
-                    onChange={(event) =>
-                      actions.patchReport((current) => ({ ...current, reportText: event.target.value }))
-                    }
+                    onChange={(event) => updateNarrative({ report: event.target.value })}
                   />
                 </section>
 
                 <section className="card">
-                  <h2 className="card-title">{t('conclusion', language)}</h2>
+                  <div className="card-title-row">
+                    <h2 className="card-title">{t('conclusion', language)}</h2>
+                    <span className="muted">
+                      {t('boxHeight', language)}: {boxHeights.conclusion}px
+                    </span>
+                  </div>
                   <textarea
                     className="textarea"
                     rows={3}
                     value={report.conclusion}
                     placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
-                    onChange={(event) =>
-                      actions.patchReport((current) => ({ ...current, conclusion: event.target.value }))
-                    }
+                    onChange={(event) => updateNarrative({ conclusion: event.target.value })}
                   />
                 </section>
               </div>
 
               <aside className="editor-preview">
-                <ReportPreview report={report} language={language} scale={state.settings.imageScale} />
+                <div className="preview">
+                  <div className="preview-toolbar">
+                    <span className="toolbar-title">
+                      {mode === 'sheet' ? t('modeSheet', language) : t('preview', language)}
+                    </span>
+                    <span className="muted">
+                      {mode === 'sheet' ? t('resizeHint', language) : t('pageView', language)}
+                    </span>
+                  </div>
+                  <div className="preview-page">
+                    {mode === 'sheet' ? (
+                      <EditableSheet
+                        report={report}
+                        language={language}
+                        boxHeights={boxHeights}
+                        narrative={{ report: report.reportText, conclusion: report.conclusion }}
+                        onBoxHeightsChange={updateBoxHeights}
+                        onPatientChange={updatePatient}
+                        onFindingChange={updateFindingValue}
+                        onNarrativeChange={updateNarrative}
+                      />
+                    ) : (
+                      <SheetPreview report={report} boxHeights={boxHeights} language={language} />
+                    )}
+                  </div>
+                </div>
               </aside>
             </div>
+
+            {/* Repeated at the end so the same buttons are reachable after scrolling. */}
+            <ActionBar
+              language={language}
+              mode={mode}
+              dirty={state.dirty}
+              busy={state.busy}
+              blockers={blockers}
+              imageScale={state.settings.imageScale}
+              onBack={handleBack}
+              onMode={setMode}
+              onSave={() => void actions.saveReport()}
+              onExportImage={() => void actions.exportImage()}
+              onExportWord={() => void actions.exportWord()}
+            />
           </div>
         ) : null}
 
@@ -315,7 +400,7 @@ export function App(): JSX.Element {
       </main>
 
       {state.toast ? (
-        <div className={`toast toast-${state.toast.tone}`} role="status" onClick={actions.dismissToast}>
+        <div className={`toast toast-${state.toast.tone}`} role="status" onClick={dismissToast}>
           {renderToast(state.toast.text, language)}
         </div>
       ) : null}
@@ -323,10 +408,88 @@ export function App(): JSX.Element {
   );
 }
 
-/** Maps a `key detail` toast code to localised text. */
+interface ActionBarProps {
+  readonly language: 'en' | 'ar';
+  readonly mode: EditorMode;
+  readonly dirty: boolean;
+  readonly busy: boolean;
+  readonly blockers: boolean;
+  readonly imageScale: number;
+  readonly onBack: () => void;
+  readonly onMode: (mode: EditorMode) => void;
+  readonly onSave: () => void;
+  readonly onExportImage: () => void;
+  readonly onExportWord: () => void;
+}
+
+/**
+ * The single row of actions.
+ *
+ * It is sticky (CSS `.action-bar`) so save and both exports stay on screen while
+ * the clinician scrolls, and it is rendered again at the end of the page so the
+ * same buttons are reachable without scrolling back up.
+ */
+function ActionBar(props: ActionBarProps): JSX.Element {
+  const { language, mode, dirty, busy, blockers, imageScale } = props;
+  return (
+    <div className="action-bar" role="toolbar" aria-label={language === 'ar' ? 'إجراءات' : 'Actions'}>
+      <button type="button" className="button ghost small" onClick={props.onBack}>
+        ← {t('back', language)}
+      </button>
+      <span className={`save-state${dirty ? ' is-dirty' : ''}`}>
+        {dirty ? t('unsaved', language) : t('saved', language)}
+      </span>
+
+      <div className="segmented small" role="radiogroup" aria-label={t('fillMode', language)}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === 'sheet'}
+          className={mode === 'sheet' ? 'is-selected' : ''}
+          onClick={() => props.onMode('sheet')}
+        >
+          {modeLabel('sheet', language)}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === 'form'}
+          className={mode === 'form' ? 'is-selected' : ''}
+          onClick={() => props.onMode('form')}
+        >
+          {modeLabel('form', language)}
+        </button>
+      </div>
+
+      <div className="spacer" />
+
+      <button type="button" className="button small" onClick={props.onSave} disabled={busy || blockers}>
+        {busy ? t('saving', language) : t('save', language)}
+      </button>
+      <button
+        type="button"
+        className="button small"
+        onClick={props.onExportImage}
+        disabled={busy || blockers}
+      >
+        {t('exportImage', language)} · {imageScale}×
+      </button>
+      <button
+        type="button"
+        className="button primary small"
+        onClick={props.onExportWord}
+        disabled={busy || blockers}
+      >
+        {t('exportWord', language)}
+      </button>
+    </div>
+  );
+}
+
+/** Maps a `key: detail` toast code to localised text. */
 function renderToast(text: string, language: 'en' | 'ar'): string {
-  const [key, ...rest] = text.split(/[ :]/);
-  const detail = rest.join(' ').trim();
+  const [key, ...rest] = text.split(/[:]/);
+  const detail = rest.join(':').trim();
   const map: Record<string, { en: string; ar: string }> = {
     saved: { en: 'Report saved', ar: 'تم حفظ التقرير' },
     deleted: { en: 'Report deleted', ar: 'تم حذف التقرير' },
@@ -347,22 +510,39 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
   return detail ? `${prefix}: ${detail}` : prefix;
 }
 
-function HeartMark(): JSX.Element {
+function AppMark(): JSX.Element {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <svg viewBox="0 0 1024 1024" role="img" aria-label="Echo Report Studio">
+      <defs>
+        <linearGradient id="mk" x1="0.05" y1="0" x2="0.95" y2="1">
+          <stop offset="0" stopColor="#5eead4" />
+          <stop offset="0.4" stopColor="#22d3ee" />
+          <stop offset="0.75" stopColor="#0891b2" />
+          <stop offset="1" stopColor="#0e7490" />
+        </linearGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#mk)" />
       <path
-        d="M12 21s-7.5-4.7-9.3-9A5.6 5.6 0 0 1 12 6.3 5.6 5.6 0 0 1 21.3 12c-1.8 4.3-9.3 9-9.3 9z"
-        fill="currentColor"
-        opacity="0.18"
+        d="M512 800c-12 0-22-4-32-12-72-56-150-114-198-184-39-58-36-136 9-182 44-46 119-48 165-5 19 17 37 37 56 63 19-26 37-46 56-63 46-43 121-41 165 5 45 46 48 124 9 182-48 70-126 128-198 184-10 8-20 12-32 12z"
+        fill="#ffffff"
       />
       <path
-        d="M3 12h3.2l1.4-3.4 2.3 7 1.8-4.2 1.2 1.6H21"
+        d="M268 552h84l28-76 40 162 38-124 28 76h100"
         fill="none"
-        stroke="currentColor"
-        strokeWidth="1.9"
+        stroke="#0e7490"
+        strokeWidth="34"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function SearchIcon(): JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" strokeLinecap="round" />
     </svg>
   );
 }

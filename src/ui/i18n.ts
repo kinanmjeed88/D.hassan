@@ -82,6 +82,15 @@ export const STRINGS: Dictionary = {
   shareSheet: { en: 'Share', ar: 'مشاركة' },
   openFolder: { en: 'Open folder', ar: 'فتح المجلد' },
   documentTitle: { en: 'Echocardiography report', ar: 'تقرير تخطيط صدى القلب' },
+  fillMode: { en: 'Fill mode', ar: 'طريقة الملء' },
+  modeSheet: { en: 'Fill on page', ar: 'الكتابة على الصفحة' },
+  modeForm: { en: 'Form only', ar: 'النموذج فقط' },
+  resizeHint: {
+    en: 'Drag the bar at the bottom of a box to stretch it',
+    ar: 'اسحب الشريط أسفل الصندوق لتمديده',
+  },
+  boxHeight: { en: 'Height', ar: 'الارتفاع' },
+  pageView: { en: 'Printed page', ar: 'الصفحة المطبوعة' },
 };
 
 export function t(key: keyof typeof STRINGS, language: Language): string {

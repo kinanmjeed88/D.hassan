@@ -2,7 +2,14 @@ import { filterById, isFilterId, DEFAULT_FILTER_ID } from '@/data/filters';
 import type { ReferenceAlgorithm } from './types';
 
 /** Bump only when the persisted shape changes in a non-additive way. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+/**
+ * How the report is filled in.
+ *  - `sheet`  : type directly onto the printed template (default).
+ *  - `form`   : the classic form with labelled inputs, unchanged output.
+ */
+export type EditorMode = 'sheet' | 'form';
 
 export interface PatientInfo {
   name: string;
@@ -24,10 +31,20 @@ export interface ReportFinding {
   note: string;
 }
 
+/** Heights of the two free-text areas, in template px. */
+export interface BoxHeights {
+  readonly report: number;
+  readonly conclusion: number;
+}
+
 export interface EchoReport {
   /** Stable UUID v4. */
   id: string;
   schemaVersion: number;
+  /** Editor presentation chosen by the clinician. */
+  mode: EditorMode;
+  /** Resized free-text boxes; `null` = the template's own heights. */
+  boxHeights: BoxHeights | null;
   patient: PatientInfo;
   filterId: ReferenceAlgorithm;
   findings: ReportFinding[];
@@ -63,6 +80,8 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
   return {
     id: newReportId(),
     schemaVersion: SCHEMA_VERSION,
+    mode: 'sheet',
+    boxHeights: null,
     patient: emptyPatient(now),
     filterId: DEFAULT_FILTER_ID,
     findings: [],
@@ -166,6 +185,8 @@ export function parseReport(input: unknown): EchoReport | null {
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
+    mode: record['mode'] === 'form' ? 'form' : 'sheet',
+    boxHeights: parseBoxHeights(record['boxHeights']),
     patient: {
       name: asString(patient['name']),
       age: asString(patient['age']),
@@ -180,6 +201,17 @@ export function parseReport(input: unknown): EchoReport | null {
     createdAt,
     updatedAt: asString(record['updatedAt']) || createdAt,
   };
+}
+
+/** Validates persisted box heights; a partial or invalid value becomes `null`. */
+function parseBoxHeights(value: unknown): BoxHeights | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const report = Number(record['report']);
+  const conclusion = Number(record['conclusion']);
+  if (!Number.isFinite(report) || !Number.isFinite(conclusion)) return null;
+  if (report < 60 || conclusion < 60) return null;
+  return { report: Math.round(report), conclusion: Math.round(conclusion) };
 }
 
 function asString(value: unknown): string {

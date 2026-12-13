@@ -107,6 +107,39 @@ describe('validateReport', () => {
   });
 });
 
+describe('editor presentation', () => {
+  it('defaults a new report to filling the printed page', () => {
+    const report = createEmptyReport();
+    expect(report.mode).toBe('sheet');
+    expect(report.boxHeights).toBeNull();
+  });
+
+  it('round-trips the chosen mode and box heights', () => {
+    const original = {
+      ...createEmptyReport(),
+      mode: 'form' as const,
+      boxHeights: { report: 700, conclusion: 260 },
+    };
+    const parsed = parseReport(JSON.parse(JSON.stringify(original)));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.mode).toBe('form');
+    expect(parsed!.boxHeights).toEqual({ report: 700, conclusion: 260 });
+  });
+
+  it('falls back to the page mode for unknown values', () => {
+    const parsed = parseReport({ ...createEmptyReport(), mode: 'weird' });
+    expect(parsed!.mode).toBe('sheet');
+  });
+
+  it('ignores partial box heights', () => {
+    expect(parseReport({ ...createEmptyReport(), boxHeights: { report: 700 } })!.boxHeights).toBeNull();
+    expect(parseReport({ ...createEmptyReport(), boxHeights: 'tall' })!.boxHeights).toBeNull();
+    expect(
+      parseReport({ ...createEmptyReport(), boxHeights: { report: 10, conclusion: 10 } })!.boxHeights,
+    ).toBeNull();
+  });
+});
+
 describe('parseReport', () => {
   it('round-trips a serialised report', () => {
     const report = createEmptyReport(new Date('2026-05-01T10:00:00Z'));

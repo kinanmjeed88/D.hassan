@@ -1,7 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
 import { resetDatabaseConnection } from '@/services/database';
-import { resetBannerCache } from '@/services/exportImage';
 import { setPlatform } from '@/platform';
 
 /**
@@ -10,7 +9,6 @@ import { setPlatform } from '@/platform';
  */
 beforeEach(async () => {
   await resetDatabaseConnection();
-  resetBannerCache();
   setPlatform(null);
 });
 
@@ -50,6 +48,8 @@ export function createRecorderContext(): Record<string, unknown> {
     save: () => calls.push('save'),
     restore: () => calls.push('restore'),
     setTransform: () => calls.push('setTransform'),
+    // Text measuring is a no-op in jsdom; the layout uses its own metrics engine.
+    direction: 'ltr',
   };
   return context;
 }

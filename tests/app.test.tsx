@@ -55,17 +55,18 @@ describe('App', () => {
     );
 
     // Editor is up: patient form + filter presets + parameter inputs.
-    const nameInput = await screen.findByLabelText('Patient name');
+    const nameInput = await screen.findByLabelText('Patient name', { selector: '#patient-name' });
     await userEvent.type(nameInput, 'Ahmad Ali');
 
     expect(screen.getByRole('radio', { name: /Adult general/i })).toHaveAttribute('aria-checked', 'true');
     expect(document.getElementById('field-lvef')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Two copies of the action bar (top + end of page) intentionally exist.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
 
     await waitFor(() => expect(screen.getByText('Report saved')).toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: /Back/ }));
+    await userEvent.click(screen.getAllByRole('button', { name: /Back/ })[0]!);
     const patientList = await screen.findByRole('complementary', { name: 'Patients' });
     await waitFor(() =>
       expect(within(patientList).getByRole('button', { name: /Ahmad Ali/ })).toBeInTheDocument(),
@@ -91,11 +92,54 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    const exportWord = await screen.findByRole('button', { name: 'Export Word' });
-    expect(exportWord).toBeDisabled();
+    const exportWords = await screen.findAllByRole('button', { name: 'Export Word' });
+    expect(exportWords).toHaveLength(2);
+    for (const button of exportWords) expect(button).toBeDisabled();
 
-    await userEvent.type(screen.getByLabelText('Patient name'), 'Sara');
-    await waitFor(() => expect(exportWord).toBeEnabled());
+    await userEvent.type(screen.getByLabelText('Patient name', { selector: '#patient-name' }), 'Sara');
+    await waitFor(() =>
+      screen
+        .getAllByRole('button', { name: 'Export Word' })
+        .forEach((button) => expect(button).toBeEnabled()),
+    );
+  });
+
+  it('keeps save and export on one always-visible row, twice on the page', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
+    await userEvent.click(
+      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
+    );
+    await screen.findByLabelText('Patient name', { selector: '#patient-name' });
+
+    const toolbars = screen.getAllByRole('toolbar');
+    expect(toolbars).toHaveLength(2);
+    for (const toolbar of toolbars) {
+      // One line: every action button lives in the same row element.
+      expect(within(toolbar).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+      expect(within(toolbar).getByRole('button', { name: 'Export Word' })).toBeInTheDocument();
+      expect(within(toolbar).getAllByRole('button', { name: /Export image/ })).toHaveLength(1);
+    }
+  });
+
+  it('switches between filling the page and the plain form', async () => {
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
+    await userEvent.click(
+      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
+    );
+
+    // Sheet mode is the default: the printed page is editable in place.
+    const sheetModes = await screen.findAllByRole('radio', { name: 'Fill on page' });
+    expect(sheetModes).toHaveLength(2);
+    for (const radio of sheetModes) expect(radio).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
+
+    // Form mode keeps the classic controls and drops every overlay control.
+    await userEvent.click(screen.getAllByRole('radio', { name: 'Form only' })[0]!);
+    await waitFor(() => expect(screen.queryAllByRole('separator')).toHaveLength(0));
+    expect(document.getElementById('field-lvef')).toBeInTheDocument();
+    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toBeInTheDocument();
   });
 
   it('shows live severity feedback while typing a measurement', async () => {

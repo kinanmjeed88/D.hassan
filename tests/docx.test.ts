@@ -53,10 +53,11 @@ describe('packReportDocx', () => {
 
   it('renders the required report sections', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
-    expect(xml).toContain('Patient:');
-    expect(xml).toContain('Age:');
-    expect(xml).toContain('Referred by:');
-    expect(xml).toContain('Date:');
+    // Labels of the reference sheet (Arabic, right-aligned).
+    expect(xml).toContain('اسم المريض:');
+    expect(xml).toContain('العمر:');
+    expect(xml).toContain('الطبيب المرسل:');
+    expect(xml).toContain('التاريخ:');
     expect(xml).toContain('Parameter Values');
     expect(xml).toContain('Report');
     expect(xml).toContain('Conclusion');
@@ -66,15 +67,22 @@ describe('packReportDocx', () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     expect(xml).toContain('58 %');
     expect(xml).toContain('50 mm');
-    expect(xml).toContain('28 mmHg');
-    expect(xml).toContain('LVEF (Simpson biplane)');
-    expect(xml).toContain('PASP (estimated)');
+    expect(xml).toContain('28');
+    expect(xml).toContain('mmHg');
+    // Printed labels match the doctor's sheet, not the catalogue's long names.
+    expect(xml).toContain('LVEF');
+    expect(xml).toContain('LA Dimension');
+    expect(xml).toContain('RA Dimension');
+    expect(xml).toContain('PASP');
+    expect(xml).toContain('IVS');
   });
 
   it('preserves Arabic patient data as UTF-8', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     expect(xml).toContain('أحمد علي حسين');
-    expect(xml).toContain('الدكتور حسن علي عجيل');
+    // The identity block is printed as separate centred lines.
+    expect(xml).toContain('حسن علي عجيل');
+    expect(xml).toContain('الدكتور');
   });
 
   it('keeps narrative line breaks as separate paragraphs', async () => {
@@ -91,10 +99,20 @@ describe('packReportDocx', () => {
     expect(media.length).toBeGreaterThan(0);
   });
 
-  it('falls back to the text header without a banner', async () => {
+  it('prints the identity block when no banner is supplied', async () => {
     const xml = documentXml(await packReportDocx(buildReport(), { banner: null }));
     expect(xml).toContain('Echocardiography Report');
     expect(xml).toContain('F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.');
+  });
+
+  it('honours the resized free-text boxes', async () => {
+    const tall = documentXml(
+      await packReportDocx(buildReport(), { boxHeights: { report: 1200, conclusion: 400 } }),
+    );
+    // Word encodes row heights in twips; a 1200 px box must be taller than the
+    // template default of 552 px.
+    const heights = [...tall.matchAll(/w:trHeight w:val="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(Math.max(...heights)).toBeGreaterThan(2000);
   });
 
   it('renders an empty report without throwing', async () => {
@@ -108,10 +126,13 @@ describe('packReportDocx', () => {
     expect(documentXml(a)).toBe(documentXml(b));
   });
 
-  it('honours the Arabic section headings', async () => {
+  it('keeps the English section headings when Arabic is selected', async () => {
+    // The printed sheet is bilingual by design: the Arabic identity block sits
+    // above English section headings, exactly as in the signed template.
     const xml = documentXml(await packReportDocx(buildReport(), { language: 'ar' }));
-    expect(xml).toContain('قيم القياسات');
-    expect(xml).toContain('الاستنتاج');
+    expect(xml).toContain('Parameter Values');
+    expect(xml).toContain('Report');
+    expect(xml).toContain('Conclusion');
   });
 });
 
@@ -123,5 +144,19 @@ describe('formatDisplayDate', () => {
   it('leaves unexpected input untouched', () => {
     expect(formatDisplayDate('')).toBe('');
     expect(formatDisplayDate('unknown')).toBe('unknown');
+  });
+});
+
+describe('Word page setup', () => {
+  it('uses A4 portrait with template margins', async () => {
+    const bytes = await packReportDocx(buildReport());
+    const xml = documentXml(bytes);
+    expect(xml).toContain('w:w="11906"');
+    expect(xml).toContain('w:h="16838"');
+  });
+
+  it('prints Times New Roman, matching the source document', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain('Times New Roman');
   });
 });

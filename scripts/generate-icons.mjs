@@ -10,35 +10,19 @@
  *
  * Usage: node scripts/generate-icons.mjs
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-const GRADIENT_START = '#0d9488';
-const GRADIENT_END = '#134e4a';
-
-/** Master artwork: rounded square, heart outline and an ECG trace. */
-const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="${GRADIENT_START}"/>
-      <stop offset="1" stop-color="${GRADIENT_END}"/>
-    </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="228" fill="url(#shine)"/>
-  <path d="M512 236c-46 121-110 182-190 258-84 79-142 148-142 241 0 111 92 187 210 187 94 0 166-48 194-124 28 76 100 124 194 124 118 0 210-76 210-187 0-93-58-162-142-241-80-76-144-137-190-258-8-21-22-31-48-31s-48 10-56 31z"
-        fill="#ffffff" fill-opacity="0.14"/>
-  <path d="M196 566h122l54-134 80 286 74-206 52 96h144"
-        fill="none" stroke="#ffffff" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
+/**
+ * Master artwork lives in `assets/icon.svg` so the same file drives the web
+ * favicon, the Electron installer icon and the Android launcher icons.
+ */
+const SVG_PATH = join(root, 'assets', 'icon.svg');
+const SVG = await readFile(SVG_PATH, 'utf8');
 
 /** ICO container embedding PNG frames (supported by Windows Vista and later). */
 function buildIco(pngs) {

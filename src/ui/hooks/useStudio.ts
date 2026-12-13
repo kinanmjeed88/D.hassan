@@ -6,7 +6,7 @@ import { normaliseSettings, type AppSettings } from '@/core/settings';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { packReportDocx } from '@/core/docx/buildReportDocx';
 import { ReportRepository, SettingsRepository } from '@/services/database';
-import { blobToUint8, loadBanner, renderReportImage } from '@/services/exportImage';
+import { blobToUint8, renderReportImage } from '@/services/exportImage';
 import { backupFileName, exportFileName } from '@/platform/fileName';
 import type { PlatformAdapter } from '@/platform/types';
 
@@ -437,9 +437,10 @@ function message(error: unknown): string {
 
 /** Default Word generator used by the app; injected in tests. */
 async function defaultDocx(report: EchoReport, settings: AppSettings): Promise<Uint8Array> {
-  const banner = await loadBanner();
-  const bannerBytes = banner ? await fetchBytes(banner.src) : null;
-  return packReportDocx(report, { banner: bannerBytes, language: settings.language });
+  return packReportDocx(report, {
+    language: settings.language,
+    boxHeights: report.boxHeights ?? undefined,
+  });
 }
 
 /** Default bitmap generator used by the app; injected in tests. */
@@ -451,19 +452,7 @@ async function defaultImage(
   const rendered = await renderReportImage(report, {
     scale: settings.imageScale,
     format: extension,
-    language: settings.language,
+    boxHeights: report.boxHeights ?? undefined,
   });
   return { bytes: await blobToUint8(rendered.blob), extension };
-}
-
-async function fetchBytes(url: string): Promise<Uint8Array | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    return new Uint8Array(await response.arrayBuffer());
-  } catch {
-    // A missing banner must never block a Word export: the document falls back
-    // to the text header.
-    return null;
-  }
 }
