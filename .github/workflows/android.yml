@@ -47,31 +47,57 @@ jobs:
       - name: Install Android SDK
         shell: bash
         env:
-          ANDROID_SDK_ROOT: ${{ github.workspace }}/.android-sdk
+          SDK_DIR: ${{ github.workspace }}/.android-sdk
           CMDLINE_TOOLS_VERSION: '13114758'
         run: |
-          set -euo pipefail
-          # The third-party setup-android action is flaky; install the command
-          # line tools directly for a deterministic SDK layout.
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-          curl -fsSL --retry 3 --retry-delay 5 \
-            "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip" \
-            -o /tmp/cmdline-tools.zip
-          unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
-          mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
-          # Capacitor 7 targets API 35; build-tools 35.0.0 matches the Gradle plugin.
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          sdkmanager --list_installed
+          set -uo pipefail
+          # Diagnostic-first: capture exactly which prerequisite is missing so a
+          # failure here is actionable from the log alone.
+          echo "workspace: $GITHUB_WORKSPACE"
+          for tool in curl unzip java; do
+            printf '%s -> ' "$tool"; command -v "$tool" || echo MISSING
+          done
+
+          if ! command -v unzip >/dev/null 2>&1; then
+            echo "::error::unzip is not available on the runner image"
+            exit 1
+          fi
+
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          URL="https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip"
+          echo "downloading $URL"
+          if ! curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 -o /tmp/cmdline-tools.zip "$URL"; then
+            echo "::error::failed to download Android command line tools"
+            exit 1
+          fi
+          ls -l /tmp/cmdline-tools.zip
+
+          # The zip's top-level folder is always `cmdline-tools`.
+          rm -rf "$SDK_DIR/cmdline-tools/latest"
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+          ls "$SDK_DIR/cmdline-tools/latest/bin"
+
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+
+          { yes || true; } | sdkmanager --licenses > /tmp/sdk-licenses.log 2>&1 || true
+          tail -5 /tmp/sdk-licenses.log || true
+
+          if ! sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /tmp/sdk-install.log 2>&1; then
+            echo "::error::sdkmanager install failed"
+            tail -60 /tmp/sdk-install.log
+            exit 1
+          fi
+          tail -10 /tmp/sdk-install.log
+
+          echo "sdk.dir=$SDK_DIR" > local.properties
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          sdkmanager --list_installed | head -20
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
