@@ -1,0 +1,469 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { buildPatientFolders, searchReports, type PatientFolder } from '@/core/archive';
+import { createBackupArchive, readBackupArchive } from '@/core/backup';
+import { createEmptyReport, parseReport, withFilterFindings, type EchoReport } from '@/core/report';
+import { normaliseSettings, type AppSettings } from '@/core/settings';
+import type { ReferenceAlgorithm } from '@/core/types';
+import { packReportDocx } from '@/core/docx/buildReportDocx';
+import { ReportRepository, SettingsRepository } from '@/services/database';
+import { blobToUint8, loadBanner, renderReportImage } from '@/services/exportImage';
+import { backupFileName, exportFileName } from '@/platform/fileName';
+import type { PlatformAdapter } from '@/platform/types';
+
+export const APP_VERSION = '1.0.0';
+
+export interface StudioReadyState {
+  readonly status: 'ready';
+  readonly reports: readonly EchoReport[];
+  readonly folders: readonly PatientFolder[];
+  readonly settings: AppSettings;
+  readonly activeReport: EchoReport | null;
+  readonly dirty: boolean;
+  readonly query: string;
+  readonly selectedPatientKey: string | null;
+  readonly toast: ToastMessage | null;
+  readonly busy: boolean;
+}
+
+export interface ToastMessage {
+  readonly id: number;
+  readonly tone: 'success' | 'error' | 'info';
+  readonly text: string;
+}
+
+export interface StudioActions {
+  createReport(): void;
+  openReport(id: string): void;
+  closeReport(): void;
+  patchReport(updater: (report: EchoReport) => EchoReport): void;
+  saveReport(): Promise<void>;
+  deleteReport(id: string): Promise<void>;
+  duplicateReport(id: string): void;
+  setQuery(query: string): void;
+  selectPatient(key: string | null): void;
+  setFilter(filterId: ReferenceAlgorithm): void;
+  updateSettings(patch: Partial<AppSettings>): Promise<void>;
+  exportWord(report?: EchoReport): Promise<void>;
+  exportImage(report?: EchoReport): Promise<void>;
+  createBackup(): Promise<void>;
+  restoreBackup(): Promise<void>;
+  exportAllWord(): Promise<void>;
+  dismissToast(): void;
+}
+
+export interface Studio {
+  readonly state: StudioReadyState;
+  readonly actions: StudioActions;
+}
+
+export interface UseStudioOptions {
+  readonly platform: PlatformAdapter;
+  readonly reportRepository?: ReportRepository;
+  readonly settingsRepository?: SettingsRepository;
+  readonly createDocx?: (report: EchoReport, settings: AppSettings) => Promise<Uint8Array>;
+  readonly createImage?: (
+    report: EchoReport,
+    settings: AppSettings,
+  ) => Promise<{ bytes: Uint8Array; extension: 'png' | 'jpg' }>;
+  readonly now?: () => Date;
+}
+
+/**
+ * Central application state.
+ *
+ * The hook owns three concerns and nothing else: the persisted report list, the
+ * report currently being edited, and settings. Persistence and binary generation
+ * are injected so the whole flow is testable without Electron, Android or a real
+ * canvas.
+ */
+export function useStudio(options: UseStudioOptions): Studio {
+  const { platform } = options;
+  const reportRepository = useMemo(
+    () => options.reportRepository ?? new ReportRepository(),
+    [options.reportRepository],
+  );
+  const settingsRepository = useMemo(
+    () => options.settingsRepository ?? new SettingsRepository(),
+    [options.settingsRepository],
+  );
+  const now = useMemo(() => options.now ?? (() => new Date()), [options.now]);
+
+  const createDocx = useMemo(
+    () =>
+      options.createDocx ??
+      (async (report: EchoReport, settings: AppSettings) => defaultDocx(report, settings)),
+    [options.createDocx],
+  );
+  const createImage = useMemo(
+    () =>
+      options.createImage ??
+      (async (report: EchoReport, settings: AppSettings) => defaultImage(report, settings)),
+    [options.createImage],
+  );
+
+  const [reports, setReports] = useState<readonly EchoReport[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(normaliseSettings(null));
+  const [activeReport, setActiveReport] = useState<EchoReport | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selectedPatientKey, setSelectedPatientKey] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  const toastCounter = useRef(0);
+  const notify = useCallback((tone: ToastMessage['tone'], text: string) => {
+    toastCounter.current += 1;
+    setToast({ id: toastCounter.current, tone, text });
+  }, []);
+
+  // ------------------------------------------------------------------ bootstrap
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [storedReports, storedSettings] = await Promise.all([
+          reportRepository.listReports(),
+          settingsRepository.getAll(),
+        ]);
+        if (cancelled) return;
+        setReports(storedReports);
+        setSettings(normaliseSettings(storedSettings));
+      } catch (error) {
+        if (!cancelled) notify('error', `load-failed: ${message(error)}`);
+      } finally {
+        if (!cancelled) setLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [notify, reportRepository, settingsRepository]);
+
+  const refresh = useCallback(async () => {
+    const stored = await reportRepository.listReports();
+    setReports(stored);
+    return stored;
+  }, [reportRepository]);
+
+  const filtered = useMemo(
+    () => (query.trim() === '' ? reports : searchReports(reports, query)),
+    [query, reports],
+  );
+  const folders = useMemo(() => {
+    const scoped = selectedPatientKey
+      ? filtered.filter((report) => buildPatientFolders([report])[0]?.key === selectedPatientKey)
+      : filtered;
+    return buildPatientFolders(scoped);
+  }, [filtered, selectedPatientKey]);
+
+  // -------------------------------------------------------------------- actions
+  const createReport = useCallback(() => {
+    const base = createEmptyReport(now());
+    const filterId =
+      settings.rememberLastFilter && settings.lastFilterId ? settings.lastFilterId : base.filterId;
+    const seeded = withFilterFindings(base, filterId as ReferenceAlgorithm);
+    setActiveReport(seeded);
+    setDirty(true);
+  }, [now, settings.lastFilterId, settings.rememberLastFilter]);
+
+  const openReport = useCallback(
+    (id: string) => {
+      const found = reports.find((report) => report.id === id);
+      if (!found) return;
+      // A stale record loaded from disk is normalised through the same parser the
+      // repository uses, so the editor always receives a complete report.
+      setActiveReport(parseReport(found) ?? withFilterFindings(createEmptyReport(now()), found.filterId));
+      setDirty(false);
+    },
+    [now, reports],
+  );
+
+  const closeReport = useCallback(() => {
+    setActiveReport(null);
+    setDirty(false);
+  }, []);
+
+  const patchReport = useCallback((updater: (report: EchoReport) => EchoReport) => {
+    setActiveReport((current) => (current ? updater(current) : current));
+    setDirty(true);
+  }, []);
+
+  const persist = useCallback(
+    async (report: EchoReport): Promise<EchoReport> => {
+      const saved = await reportRepository.saveReport(report);
+      setReports((current) => {
+        const exists = current.some((item) => item.id === saved.id);
+        const next = exists
+          ? current.map((item) => (item.id === saved.id ? saved : item))
+          : [...current, saved];
+        return next;
+      });
+      return saved;
+    },
+    [reportRepository],
+  );
+
+  const saveReport = useCallback(async () => {
+    if (!activeReport) return;
+    setBusy(true);
+    try {
+      const saved = await persist(activeReport);
+      setActiveReport(saved);
+      setDirty(false);
+      notify('success', 'saved');
+    } catch (error) {
+      notify('error', `save-failed: ${message(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [activeReport, notify, persist]);
+
+  const deleteReport = useCallback(
+    async (id: string) => {
+      try {
+        await reportRepository.deleteReport(id);
+        setReports((current) => current.filter((report) => report.id !== id));
+        setActiveReport((current) => (current?.id === id ? null : current));
+        notify('success', 'deleted');
+      } catch (error) {
+        notify('error', `delete-failed: ${message(error)}`);
+      }
+    },
+    [notify, reportRepository],
+  );
+
+  const duplicateReport = useCallback(
+    (id: string) => {
+      const source = reports.find((report) => report.id === id);
+      if (!source) return;
+      const timestamp = now().toISOString();
+      const copy: EchoReport = {
+        ...source,
+        id: createEmptyReport(now()).id,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      setActiveReport(copy);
+      setDirty(true);
+    },
+    [now, reports],
+  );
+
+  const setFilter = useCallback((filterId: ReferenceAlgorithm) => {
+    setActiveReport((current) => (current ? withFilterFindings(current, filterId) : current));
+    setDirty(true);
+  }, []);
+
+  const updateSettings = useCallback(
+    async (patch: Partial<AppSettings>) => {
+      const next = normaliseSettings({ ...settings, ...patch });
+      setSettings(next);
+      try {
+        await settingsRepository.setMany({ ...next });
+      } catch (error) {
+        notify('error', `settings-failed: ${message(error)}`);
+      }
+    },
+    [notify, settings, settingsRepository],
+  );
+
+  // -------------------------------------------------------------------- exports
+  const ensureSaved = useCallback(
+    async (report: EchoReport): Promise<EchoReport> => {
+      if (activeReport && activeReport.id === report.id && dirty) {
+        return persist(report);
+      }
+      return report;
+    },
+    [activeReport, dirty, persist],
+  );
+
+  const exportWord = useCallback(
+    async (target?: EchoReport) => {
+      const report = target ?? activeReport;
+      if (!report) return;
+      setBusy(true);
+      try {
+        const saved = await ensureSaved(report);
+        const bytes = await createDocx(saved, settings);
+        const fileName = exportFileName(saved, 'docx', settings);
+        const result = await platform.saveExport(
+          fileName,
+          bytes,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        );
+        if (settings.autoSaveOnExport && saved !== report) setDirty(false);
+        notify('success', `exportSuccess ${result.location}/${fileName}`);
+      } catch (error) {
+        notify('error', `exportFailed: ${message(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeReport, createDocx, ensureSaved, notify, platform, settings],
+  );
+
+  const exportImage = useCallback(
+    async (target?: EchoReport) => {
+      const report = target ?? activeReport;
+      if (!report) return;
+      setBusy(true);
+      try {
+        const saved = await ensureSaved(report);
+        const { bytes, extension } = await createImage(saved, settings);
+        const fileName = exportFileName(saved, extension, settings);
+        const result = await platform.saveExport(
+          fileName,
+          bytes,
+          extension === 'png' ? 'image/png' : 'image/jpeg',
+        );
+        notify('success', `exportSuccess ${result.location}/${fileName}`);
+      } catch (error) {
+        notify('error', `exportFailed: ${message(error)}`);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeReport, createImage, ensureSaved, notify, platform, settings],
+  );
+
+  const exportAllWord = useCallback(async () => {
+    if (!platform.saveBatch) {
+      notify('error', 'exportFailed: batch unsupported on this platform');
+      return;
+    }
+    setBusy(true);
+    try {
+      const files: { path: string; bytes: Uint8Array }[] = [];
+      for (const report of reports) {
+        const bytes = await createDocx(report, settings);
+        files.push({ path: exportFileName(report, 'docx', settings), bytes });
+      }
+      const written = await platform.saveBatch(files);
+      if (written === null) {
+        notify('info', 'cancelled');
+      } else {
+        notify('success', `exportSuccess (${written} files)`);
+      }
+    } catch (error) {
+      notify('error', `exportFailed: ${message(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [createDocx, notify, platform, reports, settings]);
+
+  // --------------------------------------------------------------------- backup
+  const createBackup = useCallback(async () => {
+    setBusy(true);
+    try {
+      const { bytes } = createBackupArchive({
+        reports,
+        settings: { ...settings },
+        appVersion: APP_VERSION,
+        createdAt: now(),
+      });
+      const fileName = backupFileName(now());
+      const result = await platform.saveBackup(fileName, bytes);
+      notify('success', `backupSuccess ${result.location}/${fileName}`);
+    } catch (error) {
+      notify('error', `backupFailed: ${message(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [notify, now, platform, reports, settings]);
+
+  const restoreBackup = useCallback(async () => {
+    setBusy(true);
+    try {
+      const picked = await platform.pickFile('.zip');
+      if (!picked) {
+        setBusy(false);
+        return;
+      }
+      const bundle = readBackupArchive(picked.bytes);
+      const imported = await reportRepository.saveMany(bundle.reports);
+      await settingsRepository.setMany(bundle.manifest.settings.values);
+      setSettings(normaliseSettings({ ...settings, ...bundle.manifest.settings.values }));
+      await refresh();
+      notify('success', `restoreSuccess (${imported})`);
+    } catch (error) {
+      notify('error', `restoreFailed: ${message(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [notify, platform, refresh, reportRepository, settings, settingsRepository]);
+
+  const state: StudioReadyState = {
+    status: 'ready',
+    reports,
+    folders,
+    settings,
+    activeReport,
+    dirty,
+    query,
+    selectedPatientKey,
+    toast,
+    busy: busy || !loaded,
+  };
+
+  return {
+    state,
+    actions: {
+      createReport,
+      openReport,
+      closeReport,
+      patchReport,
+      saveReport,
+      deleteReport,
+      duplicateReport,
+      setQuery,
+      selectPatient: setSelectedPatientKey,
+      setFilter,
+      updateSettings,
+      exportWord,
+      exportImage,
+      createBackup,
+      restoreBackup,
+      exportAllWord,
+      dismissToast: () => setToast(null),
+    },
+  };
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Default Word generator used by the app; injected in tests. */
+async function defaultDocx(report: EchoReport, settings: AppSettings): Promise<Uint8Array> {
+  const banner = await loadBanner();
+  const bannerBytes = banner ? await fetchBytes(banner.src) : null;
+  return packReportDocx(report, { banner: bannerBytes, language: settings.language });
+}
+
+/** Default bitmap generator used by the app; injected in tests. */
+async function defaultImage(
+  report: EchoReport,
+  settings: AppSettings,
+): Promise<{ bytes: Uint8Array; extension: 'png' | 'jpg' }> {
+  const extension = settings.imageFormat === 'jpg' ? 'jpg' : 'png';
+  const rendered = await renderReportImage(report, {
+    scale: settings.imageScale,
+    format: extension,
+    language: settings.language,
+  });
+  return { bytes: await blobToUint8(rendered.blob), extension };
+}
+
+async function fetchBytes(url: string): Promise<Uint8Array | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  } catch {
+    // A missing banner must never block a Word export: the document falls back
+    // to the text header.
+    return null;
+  }
+}

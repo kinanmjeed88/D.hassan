@@ -1,0 +1,92 @@
+name: Windows Desktop
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'src/**'
+      - 'electron/**'
+      - 'public/**'
+      - 'build/**'
+      - 'resources/**'
+      - 'electron-builder.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify (tests must pass before packaging)
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Regenerate installer icon
+        run: node scripts/generate-icons.mjs
+
+      - name: Verify Electron entry points exist
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'electron/main.cjs')) { throw 'electron/main.cjs missing' }
+          if (-not (Test-Path 'electron/preload.cjs')) { throw 'electron/preload.cjs missing' }
+          if (-not (Test-Path 'dist/index.html')) { throw 'dist/index.html missing' }
+          if (-not (Test-Path 'build/icon.ico')) { throw 'build/icon.ico missing' }
+
+      - name: Package (NSIS installer + portable exe)
+        run: npx electron-builder --win --x64 --publish never
+        env:
+          # Unsigned build: no code-signing certificate is provisioned for this repo.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Verify packaged artefacts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Path release -Include *.exe,*.blockmap -Recurse -ErrorAction SilentlyContinue
+          if ($files.Count -eq 0) { throw 'No installer produced in release/' }
+          Get-ChildItem -Path release | Format-Table Name, Length
+          $exes = Get-ChildItem -Path release -Filter *.exe -Recurse
+          if ($exes.Count -lt 2) { throw "Expected installer and portable exe, found $($exes.Count)" }
+          foreach ($exe in $exes) {
+            if ($exe.Length -lt 20MB) { throw "Artefact $($exe.Name) is suspiciously small ($($exe.Length) bytes)" }
+          }
+
+      - name: Upload Windows artefacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: echo-report-windows
+          path: |
+            release/*.exe
+            release/*.exe.blockmap
+          retention-days: 30
+          if-no-files-found: error
