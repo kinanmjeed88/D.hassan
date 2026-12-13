@@ -72,14 +72,31 @@ jobs:
       - name: Verify packaged artefacts
         shell: pwsh
         run: |
-          $files = Get-ChildItem -Path release -Include *.exe,*.blockmap -Recurse -ErrorAction SilentlyContinue
-          if ($files.Count -eq 0) { throw 'No installer produced in release/' }
-          Get-ChildItem -Path release | Format-Table Name, Length
-          $exes = Get-ChildItem -Path release -Filter *.exe -Recurse
-          if ($exes.Count -lt 2) { throw "Expected installer and portable exe, found $($exes.Count)" }
-          foreach ($exe in $exes) {
-            if ($exe.Length -lt 20MB) { throw "Artefact $($exe.Name) is suspiciously small ($($exe.Length) bytes)" }
+          # `-Include` only filters when the path ends in a wildcard, so list the
+          # output directory plainly and filter in PowerShell.
+          if (-not (Test-Path 'release')) { throw 'release/ directory was not created' }
+          Get-ChildItem -Path 'release' -Recurse -File | Format-Table FullName, Length
+
+          $exes = @(Get-ChildItem -Path 'release' -Recurse -File -Filter '*.exe')
+          if ($exes.Count -lt 2) {
+            throw "Expected at least 2 executables (installer + portable), found $($exes.Count)"
           }
+
+          $installer = @($exes | Where-Object { $_.Name -match 'Setup|Installer' })
+          $portable  = @($exes | Where-Object { $_.Name -match 'portable' })
+          if ($installer.Count -eq 0) { throw 'NSIS installer (.exe) missing' }
+          if ($portable.Count -eq 0)  { throw 'Portable executable missing' }
+
+          foreach ($exe in $exes) {
+            if ($exe.Length -lt 20MB) {
+              throw "Artefact $($exe.Name) is suspiciously small ($($exe.Length) bytes)"
+            }
+          }
+
+          $asar = @(Get-ChildItem -Path 'release' -Recurse -File -Filter 'app.asar')
+          Write-Host "installers: $($installer.Name -join ', ')"
+          Write-Host "portable:   $($portable.Name -join ', ')"
+          Write-Host "asar payloads: $($asar.Count)"
 
       - name: Upload Windows artefacts
         uses: actions/upload-artifact@v4
