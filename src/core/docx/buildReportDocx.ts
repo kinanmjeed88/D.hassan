@@ -296,6 +296,9 @@ function parameterTable(report: EchoReport): Table {
       children: [new Paragraph({ children: [new TextRun({ text, bold: true, font: FONT, size: 22 })] })],
     });
 
+  const unitFor = (fieldId: string): string | undefined =>
+    PARAMETER_TABLE.units[fieldId] as string | undefined;
+
   const valueCell = (cellIndex: number, fieldId: string | null) => {
     const width = columnWidths[cellIndex] ?? columnWidths[1]!;
     if (fieldId === null) {
@@ -305,28 +308,41 @@ function parameterTable(report: EchoReport): Table {
         children: [new Paragraph({ children: [new TextRun({ text: '', size: 22 })] })],
       });
     }
+
     const field = fieldById(fieldId);
     const raw = values.get(fieldId) ?? '';
-    const unit = PARAMETER_TABLE.units[fieldId] as string | undefined;
-    const text = field && raw !== '' ? `${formatValue(field, raw)}${unit ? '' : ` ${field.unit}`}` : '';
+    const unit = unitFor(fieldId);
 
-    const runs: TextRun[] = [];
-    if (text !== '') {
-      runs.push(new TextRun({ text, font: FONT, size: 24 }));
-    } else {
-      // Blank sheet: print the ruled line to write on.
-      runs.push(new TextRun({ text: '\u00A0', font: FONT, size: 22, underline: {} }));
+    if (field && raw !== '') {
+      // "58 %", "50 mm" … and "28 mmHg" for PASP: same text as the screen.
+      const printed = unit
+        ? `${formatValue(field, raw)} ${unit}`
+        : `${formatValue(field, raw)} ${field.unit}`;
+      return new TableCell({
+        width: { size: width, type: WidthType.DXA },
+        borders: rules(PARAMETER_TABLE.borderWeight),
+        margins: { top: 70, bottom: 70, left: 110, right: 70 },
+        verticalAlign: VerticalAlign.CENTER,
+        children: [new Paragraph({ children: [new TextRun({ text: printed, font: FONT, size: 24 })] })],
+      });
     }
-    if (unit) {
-      runs.push(new TextRun({ text: ` ${unit}`, font: FONT, size: 22 }));
-    }
+
+    // Blank sheet: the ruled write-on line, plus the cell's unit at the far end
+    // (the reference prints "mmHg" there for PASP).
+    const runs: TextRun[] = [new TextRun({ text: '\u00A0', font: FONT, size: 22, underline: {} })];
+    if (unit) runs.push(new TextRun({ text: `\u00A0${unit}`, font: FONT, size: 22 }));
 
     return new TableCell({
       width: { size: width, type: WidthType.DXA },
       borders: rules(PARAMETER_TABLE.borderWeight),
       margins: { top: 70, bottom: 70, left: 110, right: 70 },
       verticalAlign: VerticalAlign.CENTER,
-      children: [new Paragraph({ children: runs })],
+      children: [
+        new Paragraph({
+          children: runs,
+          alignment: unit ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        }),
+      ],
     });
   };
 
