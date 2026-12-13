@@ -133,9 +133,20 @@ jobs:
       - name: Assemble debug APK
         id: assemble
         working-directory: android
+        shell: bash
         run: |
+          set -uo pipefail
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          cat local.properties || true
+          if ! ./gradlew assembleDebug --no-daemon --stacktrace > /tmp/gradle.log 2>&1; then
+            echo "::error title=Gradle failed::assembleDebug failed — see the last 40 lines below"
+            grep -E "^(FAILURE|\* What went wrong|Caused by|> |Execution failed|e: )" /tmp/gradle.log | head -40 || true
+            echo "--- tail ---"
+            tail -60 /tmp/gradle.log
+            exit 1
+          fi
+          tail -20 /tmp/gradle.log
 
       - name: Locate APK
         id: locate
