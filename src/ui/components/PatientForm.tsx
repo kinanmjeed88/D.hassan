@@ -1,3 +1,4 @@
+import { usePatientName } from '@/ui/hooks/usePatientName';
 import type { PatientInfo } from '@/core/report';
 import type { ValidationErrors } from '@/core/report';
 import { t, type Language } from '@/ui/i18n';
@@ -77,11 +78,15 @@ function Field({
   width,
   autoFocus,
 }: FieldProps): JSX.Element {
+  const nameProps = usePatientName(id === 'patient-name' ? value : '');
   return (
     <div className={`form-field${width === 'narrow' ? ' is-narrow' : ''}${error ? ' has-error' : ''}`}>
       <label htmlFor={id}>{label}</label>
       <input
+        dir="auto"
+        {...(id === 'patient-name' ? nameProps : {})}
         id={id}
+        style={id === 'patient-age' ? { textAlign: 'right' } : undefined}
         type={type}
         value={value}
         inputMode={inputMode}

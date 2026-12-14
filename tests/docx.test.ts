@@ -172,10 +172,15 @@ describe('configurable clinic identity', () => {
     expect(strFromU8(files['word/document.xml']!)).toContain('Hassan A. Ajeel');
   });
 
-  it('writes the patient entries and measurements from the right edge', async () => {
+  it('writes the patient entries and measurements by writing direction', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
-    // Every value paragraph is right-justified; count them against the table.
-    expect(xml.match(/<w:jc w:val="right"\/>/g)?.length ?? 0).toBeGreaterThanOrEqual(11);
+    const paragraphs = xml.split('</w:p>');
+    const age = paragraphs.find((p) => p.includes('>54</w:t>'));
+    expect(age).toContain('w:jc w:val="right"');
+    for (const value of ['54', '14/03/2026', '58 %', 'Normal LV size and systolic function.'])
+      expect(paragraphs.find((p) => p.includes(`>${value}</w:t>`))).toContain('w:sz w:val="28"');
+    expect(paragraphs.find((p) => p.includes('أحمد علي حسين'))).toContain(`w:jc w:val="right"`);
+    expect(paragraphs.find((p) => p.includes('58 %'))).toContain(`w:jc w:val="left"`);
   });
 });
 
@@ -233,4 +238,28 @@ describe('Word page setup', () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     expect(xml).toContain('Times New Roman');
   });
+});
+it('packs bilingual paragraphs with explicit direction and a single measurement unit', async () => {
+  const report = buildReport();
+  const xml = documentXml(
+    await packReportDocx({
+      ...report,
+      reportText: 'النتيجة EF\nNormal',
+      findings: [{ fieldId: 'lvef', value: '58 %', note: '' }],
+    }),
+  );
+  expect(xml).toContain('<w:bidi');
+  expect(xml).toContain('النتيجة EF');
+  expect(xml).toContain('58 %');
+  expect(xml).not.toContain('58 % %');
+});
+it('sets 18pt title, 16pt headings and compact 14pt narrative paragraphs', async () => {
+  const xml = documentXml(await packReportDocx(buildReport()));
+  const paragraphs = xml.split('</w:p>');
+  for (const heading of ['Report', 'Conclusion', 'Parameter Values', 'Echocardiography Report'])
+    expect(paragraphs.find((p) => p.includes(`>${heading}</w:t>`))).toContain(
+      heading === 'Echocardiography Report' ? 'w:sz w:val="36"' : 'w:sz w:val="32"',
+    );
+  for (const text of ['Normal LV size', 'Normal resting'])
+    expect(paragraphs.find((p) => p.includes(text))).toContain('w:line="264"');
 });

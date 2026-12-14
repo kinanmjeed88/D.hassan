@@ -84,5 +84,5 @@ export function formatValue(field: FieldDefinition, rawValue: string): string {
 export function valueWithUnit(field: FieldDefinition, rawValue: string): string {
   const formatted = formatValue(field, rawValue);
   if (formatted === '—') return formatted;
-  return `${formatted} ${field.unit}`;
+  return formatted.trimEnd().endsWith(field.unit) ? formatted : `${formatted} ${field.unit}`;
 }

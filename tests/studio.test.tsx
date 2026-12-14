@@ -70,6 +70,36 @@ describe('useStudio', () => {
     expect(result.current.state.dirty).toBe(true);
   });
 
+  it('does not replace the last Arabic name with an earlier save snapshot', async () => {
+    const { platform } = createPlatform();
+    const repo = new ReportRepository();
+    const { result } = renderHook(() => useStudio({ platform, reportRepository: repo }));
+    await waitFor(() => expect(result.current.state.busy).toBe(false));
+    const rename = (name: string) =>
+      result.current.actions.patchReport((r) => ({ ...r, patient: { ...r.patient, name } }));
+    act(() => {
+      result.current.actions.createReport();
+      rename('حيدر حسن فاهم');
+    });
+    const full = 'حيدر حسن فاهم كرار';
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.actions.saveReport();
+      rename(full);
+    });
+    await act(async () => {
+      await pending;
+    });
+    expect(result.current.state.activeReport?.patient.name).toBe(full);
+    expect(result.current.state.dirty).toBe(true);
+    await act(async () => {
+      await result.current.actions.saveReport();
+    });
+    const [saved] = await repo.listReports();
+    expect(saved?.patient.name).toBe(full);
+    act(() => result.current.actions.openReport(saved!.id));
+    expect(result.current.state.activeReport?.patient.name).toBe(full);
+  });
   it('saves a report and lists it in the patient archive', async () => {
     const { platform } = createPlatform();
     const { result } = renderHook(() => useStudio({ platform }));
@@ -280,6 +310,14 @@ describe('useStudio', () => {
     const xml = strFromU8(unzipSync(saved[0]!.bytes)['word/document.xml']!);
     expect(xml).toContain('Dr. Hassan A. Ajeel');
     expect(xml).toContain('Echocardiography Study');
+    // A single page-relative image and no reflowable table or second paragraph.
+    expect(xml.match(/<w:p>/g)).toHaveLength(1);
+    expect(xml.match(/<wp:anchor /g)).toHaveLength(1);
+    expect(xml).toContain('<wp:wrapNone/>');
+    expect(xml).not.toContain('<w:tbl>');
+    expect(xml).toContain('w:w="11906" w:h="16838"');
+    expect(xml).toContain('cx="7560310" cy="10692130"');
+    expect(xml.match(/relativeFrom="page"/g)).toHaveLength(2);
   });
 
   it('includes the clinic identity in backups and restores it', async () => {

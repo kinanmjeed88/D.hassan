@@ -7,14 +7,19 @@
  * Word) all work from this single source, so the produced page matches the
  * reference layout.
  *
- * Text sizes are expressed as (baseSizePt, targetWidthPx): the painter measures
- * the string with the real font and scales it to `targetWidthPx`. That keeps the
- * page visually identical even when the platform's Arabic face has different
- * metrics — the widths below are what the eye sees in the reference.
+ * Printed typography uses the template DPI. Reference ink widths are metadata,
+ * not font sizes; the painter limits only runs that exceed their available space.
  */
 
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 
+export const ENTRY_SIZE_PT = 14;
+export const HEADING_SIZE_PT = 16;
+export const TITLE_SIZE_PT = 18;
+/** Printed points on the A4 bitmap, distinct from the browser's CSS px. */
+export function printPixels(points: number) {
+  return (points * PX_PER_DPI) / 72;
+}
 export const TEMPLATE_WIDTH = 1387;
 export const TEMPLATE_HEIGHT = 1962;
 /** CSS px per millimetre at the template's native scale (A4 width 210 mm). */
@@ -60,35 +65,35 @@ export const HEADER = {
   doctorLabel: {
     text: DEFAULT_CLINIC_PROFILE.doctorTitle,
     baseline: 101,
-    baseSizePt: 12,
+    baseSizePt: ENTRY_SIZE_PT,
     targetWidth: 55,
     arabic: true,
   },
   doctorName: {
     text: DEFAULT_CLINIC_PROFILE.doctorName,
-    baseline: 157,
-    baseSizePt: 20,
+    baseline: 151,
+    baseSizePt: TITLE_SIZE_PT,
     targetWidth: 214,
     arabic: true,
   },
   specialty: {
     text: DEFAULT_CLINIC_PROFILE.specialty,
-    baseline: 196,
-    baseSizePt: 13,
+    baseline: 202,
+    baseSizePt: ENTRY_SIZE_PT,
     targetWidth: 415,
     arabic: true,
   },
   boardLine: {
     text: DEFAULT_CLINIC_PROFILE.boardLine,
-    baseline: 237,
-    baseSizePt: 12,
+    baseline: 249,
+    baseSizePt: ENTRY_SIZE_PT,
     targetWidth: 411,
     arabic: false,
   },
   reportTitle: {
     text: DEFAULT_CLINIC_PROFILE.reportTitle,
-    baseline: 287,
-    baseSizePt: 17,
+    baseline: 298,
+    baseSizePt: TITLE_SIZE_PT,
     targetWidth: 361,
     arabic: false,
   },
@@ -115,9 +120,9 @@ export const HEADER_LOGO = {
    * below them: the picture can never touch the type, and the identity block
    * keeps the exact position measured on the reference sheet.
    */
-  bottom: 76,
+  bottom: 60,
   maxWidth: 300,
-  maxHeight: 66,
+  maxHeight: 50,
   /** Shortest edge a logo may be squeezed into (keeps a wide banner legible). */
   minHeight: 18,
 } as const;
@@ -137,8 +142,8 @@ export const PATIENT_GRID = {
   dateLabel: { right: 563, baseline: 442, text: 'التاريخ:', targetWidth: 50 },
   nameLabel: { right: 1243, baseline: 372, text: 'اسم المريض:', targetWidth: 90 },
   referrerLabel: { right: 1243, baseline: 442, text: 'الطبيب المرسل:', targetWidth: 108 },
-  labelSizePt: 13,
-  valueSizePt: 13,
+  labelSizePt: ENTRY_SIZE_PT,
+  valueSizePt: ENTRY_SIZE_PT,
   valuePadding: 12,
 } as const;
 
@@ -159,9 +164,9 @@ export const PARAMETER_TABLE = {
   columns: [190, 395, 692, 897, 1195] as const,
   rows: [574, 630, 686, 742, 801] as const,
   borderWeight: 1,
-  labelSizePt: 11.5,
+  labelSizePt: ENTRY_SIZE_PT,
   /** Type size of a captured value; the cell shrinks it if it would overflow. */
-  valueSizePt: 13,
+  valueSizePt: ENTRY_SIZE_PT,
   labelPadding: 14,
   /** Print order of the sheet: [left column, right column] per row. */
   layout: [
@@ -174,9 +179,15 @@ export const PARAMETER_TABLE = {
 
 /** Section headings. Widths measured so the type matches the reference. */
 export const SECTION_HEADINGS = {
-  parameters: { text: 'Parameter Values', baseline: 549, x: 90, baseSizePt: 14, targetWidth: 162 },
-  report: { text: 'Report', baseline: 839, x: 90, baseSizePt: 14, targetWidth: 63 },
-  conclusion: { text: 'Conclusion', baseline: 1456, x: 90, baseSizePt: 14, targetWidth: 99 },
+  parameters: {
+    text: 'Parameter Values',
+    baseline: 558,
+    x: 90,
+    baseSizePt: HEADING_SIZE_PT,
+    targetWidth: 162,
+  },
+  report: { text: 'Report', baseline: 844, x: 90, baseSizePt: HEADING_SIZE_PT, targetWidth: 63 },
+  conclusion: { text: 'Conclusion', baseline: 1460, x: 90, baseSizePt: HEADING_SIZE_PT, targetWidth: 99 },
 } as const;
 
 /** Boxed free-text areas. Both are resizable by the clinician. */
@@ -222,8 +233,8 @@ export const FOOTER = {
   ruleWeight: RULE_THIN,
   /** Stamp frame, right-aligned like the rest of the sheet. */
   stamp: { right: 1298, width: 236, height: 92, weight: RULE_THIN },
-  nameSizePt: 12,
-  stampLabelSizePt: 10.5,
+  nameSizePt: ENTRY_SIZE_PT,
+  stampLabelSizePt: ENTRY_SIZE_PT,
   /**
    * Inner margin above the band and below it.
    *

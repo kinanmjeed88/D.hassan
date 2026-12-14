@@ -1,5 +1,6 @@
 import { DEFAULT_CLINIC_PROFILE, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
-import { formatValue } from '@/core/panel';
+import { startsArabic } from '@/core/render/textMetrics';
+import { valueWithUnit } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import type { FieldDefinition } from '@/core/types';
 import { fieldById } from '@/data/fields';
@@ -14,6 +15,8 @@ import {
   ARABIC_STACK,
   BOX_BORDER_WEIGHT,
   BOX_GAP,
+  BOX_CAPACITY,
+  RESIZE,
   FOOTER,
   HEADER,
   HEADER_LOGO,
@@ -21,6 +24,7 @@ import {
   INK,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
+  ENTRY_SIZE_PT,
   PATIENT_GRID,
   RULE_THIN,
   SECTION_HEADINGS,
@@ -28,7 +32,7 @@ import {
   TEMPLATE_WIDTH,
   fitBoxesToPage,
   pageHeight,
-  ptToPx,
+  printPixels,
   signatureBaseline,
   signatureRule,
   stampBox,
@@ -56,12 +60,8 @@ export interface TextBlock {
   readonly weight?: 'normal' | 'bold';
   /** Mirror letter order: Arabic strings are stored logically and must be drawn RTL. */
   readonly rtl?: boolean;
-  /**
-   * Ink width, in template px, that this run must occupy. The painter measures
-   * the string with the real font and scales it, which is how the reference
-   * sheet's "fit to the page" typography is reproduced on every platform.
-   */
-  readonly fitWidth?: number;
+  /** Horizontal limit only: never change the print point size. */
+  readonly maxWidth?: number;
 }
 
 export interface RectBlock {
@@ -109,6 +109,7 @@ export interface TemplateLayout {
   readonly blocks: readonly LayoutBlock[];
   /** Bottom edge of the last painted element (used for hit testing). */
   readonly contentBottom: number;
+  readonly narrativeOverflow: boolean;
   readonly boxes: { readonly report: RectBlock; readonly conclusion: RectBlock };
 }
 
@@ -123,6 +124,7 @@ export interface TemplateLayoutOptions {
    * which keeps every existing caller (and saved page) byte-identical.
    */
   readonly clinic?: ClinicProfile;
+  readonly hidePatientValues?: boolean;
 }
 
 /** Value shown inside the parameter table for fields the filter does not cover. */
@@ -133,7 +135,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   const clinic = options.clinic ?? DEFAULT_CLINIC_PROFILE;
 
   blocks.push(...headerBlocks(clinic));
-  blocks.push(...patientGridBlocks(report));
+  blocks.push(...patientGridBlocks(report, options.hidePatientValues));
 
   // Full-width rule under the header.
   blocks.push({
@@ -157,7 +159,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
     conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
   };
-  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const fitted = fitNarratives(report, requested);
   const reportHeight = fitted.report;
   blocks.push(headingBlock(SECTION_HEADINGS.report));
   // Rect bounds are the *outer* edge of the border, so a 3 px rule covers the
@@ -172,7 +174,8 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     lineWidth: BOX_BORDER_WEIGHT,
   };
   blocks.push(reportBox);
-  blocks.push(...bodyTextBlocks(report.reportText, reportBox));
+  const body = bodyTextBlocks(report.reportText, reportBox);
+  blocks.push(...body.visible);
 
   // -------------------------------------------------------------- conclusion
   const reportBottom = reportBox.y + reportBox.height;
@@ -190,7 +193,8 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     lineWidth: BOX_BORDER_WEIGHT,
   };
   blocks.push(conclusionBox);
-  blocks.push(...bodyTextBlocks(report.conclusion, conclusionBox));
+  const summary = bodyTextBlocks(report.conclusion, conclusionBox);
+  blocks.push(...summary.visible);
 
   const contentBottom = conclusionBox.y + conclusionBox.height;
   blocks.push(...footerBlocks(clinic));
@@ -202,6 +206,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     height: pageHeight(fitted),
     blocks,
     contentBottom,
+    narrativeOverflow: body.overflow || summary.overflow,
     boxes: { report: reportBox, conclusion: conclusionBox },
   };
 }
@@ -243,7 +248,7 @@ function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
   };
   blocks.push(frameBlock);
 
-  const stampLabelSize = ptToPx(stampLabelSizePt);
+  const stampLabelSize = printPixels(stampLabelSizePt);
   blocks.push({
     kind: 'text',
     x: frameBlock.x + frameBlock.width / 2,
@@ -252,7 +257,7 @@ function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
     size: stampLabelSize,
     font: SERIF_STACK,
     align: 'center',
-    fitWidth: estimateTextWidth(STAMP_LABEL, stampLabelSize),
+    maxWidth: frameBlock.width - 16,
     rtl: true,
   });
 
@@ -265,10 +270,11 @@ function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
       x: rule.x2,
       y: signatureBaseline(),
       text: signature,
-      size: ptToPx(nameSizePt),
+      size: printPixels(nameSizePt),
       font: isArabic(signature) ? ARABIC_STACK : SERIF_STACK,
       align: 'right',
       rtl: isArabic(signature),
+      maxWidth: rule.x2 - rule.x1,
     });
   }
 
@@ -316,12 +322,12 @@ function headerBlocks(clinic: ClinicProfile): LayoutBlock[] {
     x: centre,
     y: line.baseline,
     text,
-    size: ptToPx(line.baseSizePt),
+    size: printPixels(line.baseSizePt),
     font: line.arabic ? ARABIC_STACK : SERIF_STACK,
     align: 'center' as const,
     weight: 'bold' as const,
     rtl: line.arabic,
-    fitWidth: line.targetWidth,
+    maxWidth: HEADER_RULE.width,
   }));
 
   const logo = clinic.logo;
@@ -357,16 +363,22 @@ function fitLogo(logo: ClinicLogo): { x: number; y: number; width: number; heigh
 }
 
 // ------------------------------------------------------------ patient grid
-/**
- * Two value tables plus four right-aligned labels.
- *
- * Arabic labels live at the *right* of the sheet, so — exactly like the source
- * document — a label sits between the left (age/date) and right (name/referrer)
- * value tables.
- */
-function patientGridBlocks(report: EchoReport): LayoutBlock[] {
+// Reserve the date picker affordance and both cell insets. Anchor both rows
+// at the original right edge so the adjacent Arabic labels never move.
+export function ageDateBox(studyDate: string) {
+  const bounds = PATIENT_GRID.leftBox;
+  const size = printPixels(ENTRY_SIZE_PT);
+  const date = formatIsoDate(studyDate) || 'DD/MM/YYYY';
+  const width = Math.min(
+    bounds.width,
+    Math.ceil(estimateTextWidth(date, size) + 2 * PATIENT_GRID.valuePadding + size * 2),
+  );
+  return { width, x: bounds.x + bounds.width - width };
+}
+function patientGridBlocks(report: EchoReport, hideValues = false): LayoutBlock[] {
   const blocks: LayoutBlock[] = [];
-  const { top, rowDivider, bottom, leftBox, rightBox } = PATIENT_GRID;
+  const { top, rowDivider, bottom, rightBox } = PATIENT_GRID;
+  const leftBox = ageDateBox(report.patient.studyDate);
 
   for (const box of [leftBox, rightBox]) {
     blocks.push({
@@ -390,9 +402,8 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
     });
   }
 
-  const labelSize = ptToPx(PATIENT_GRID.labelSizePt);
-  const valueSize = ptToPx(PATIENT_GRID.valueSizePt);
-  const pad = PATIENT_GRID.valuePadding;
+  const labelSize = printPixels(PATIENT_GRID.labelSizePt);
+  const valueSize = printPixels(PATIENT_GRID.valueSizePt);
 
   blocks.push(
     label(PATIENT_GRID.ageLabel, labelSize),
@@ -401,30 +412,13 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
     label(PATIENT_GRID.referrerLabel, labelSize),
   );
 
+  if (hideValues) return blocks;
   // Age + date sit inside the narrow left table, name + referrer in the wide one.
-  // Every value is written against the cell's *right* edge: the sheet is an
-  // Arabic document, so a reader starts the entry at the right and grows left,
-  // exactly like the labels beside it.
   blocks.push(
-    valueBlock(report.patient.age, leftBox.x + leftBox.width - pad, baselineFor(top, rowDivider), valueSize),
-    valueBlock(
-      formatIsoDate(report.patient.studyDate),
-      leftBox.x + leftBox.width - pad,
-      baselineFor(rowDivider, bottom),
-      valueSize,
-    ),
-    valueBlock(
-      report.patient.name,
-      rightBox.x + rightBox.width - pad,
-      baselineFor(top, rowDivider),
-      valueSize,
-    ),
-    valueBlock(
-      report.patient.referredBy,
-      rightBox.x + rightBox.width - pad,
-      baselineFor(rowDivider, bottom),
-      valueSize,
-    ),
+    valueBlock(report.patient.age, leftBox, baselineFor(top, rowDivider), valueSize, true),
+    valueBlock(formatIsoDate(report.patient.studyDate), leftBox, baselineFor(rowDivider, bottom), valueSize),
+    valueBlock(report.patient.name, rightBox, baselineFor(top, rowDivider), valueSize),
+    valueBlock(report.patient.referredBy, rightBox, baselineFor(rowDivider, bottom), valueSize),
   );
 
   return blocks;
@@ -453,21 +447,36 @@ function label(
     font: ARABIC_STACK,
     align: 'right',
     rtl: true,
-    fitWidth: spec.targetWidth,
+    maxWidth:
+      spec.right -
+      (spec.right > PATIENT_GRID.rightBox.x
+        ? PATIENT_GRID.rightBox.x + PATIENT_GRID.rightBox.width
+        : PATIENT_GRID.leftBox.x + PATIENT_GRID.leftBox.width) -
+      6,
   };
 }
 
 /** Cell value, anchored to the cell's right edge (right-to-left entry). */
-function valueBlock(text: string, right: number, baseline: number, size: number): TextBlock {
+function valueBlock(
+  text: string,
+  box: { x: number; width: number },
+  baseline: number,
+  size: number,
+  forceRight = false,
+): TextBlock {
+  const rtl = startsArabic(text);
+  const right = forceRight || rtl;
+  const pad = PATIENT_GRID.valuePadding;
   return {
     kind: 'text',
-    x: right,
+    x: right ? box.x + box.width - pad : box.x + pad,
     y: baseline,
     text,
     size,
     font: SERIF_STACK,
-    align: 'right',
-    rtl: isArabic(text),
+    maxWidth: box.width - 2 * pad,
+    align: right ? 'right' : 'left',
+    rtl,
   };
 }
 
@@ -491,11 +500,10 @@ function headingBlock(heading: {
     x: heading.x,
     y: heading.baseline,
     text: heading.text,
-    size: ptToPx(heading.baseSizePt),
+    size: printPixels(heading.baseSizePt),
     font: SERIF_STACK,
     align: 'left',
     weight: 'bold',
-    fitWidth: heading.targetWidth,
   };
 }
 
@@ -545,8 +553,8 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
     });
   }
 
-  const labelSize = ptToPx(PARAMETER_TABLE.labelSizePt);
-  const valueSize = ptToPx(PARAMETER_TABLE.valueSizePt);
+  const labelSize = printPixels(PARAMETER_TABLE.labelSizePt);
+  const valueSize = printPixels(PARAMETER_TABLE.valueSizePt);
   const pad = PARAMETER_TABLE.labelPadding;
 
   PARAMETER_SLOTS.forEach((slots, rowIndex) => {
@@ -570,6 +578,7 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
         y: baseline,
         text: printedLabel(field),
         size: labelSize,
+        maxWidth: valueLeft - labelX - 2 * pad,
         font: SERIF_STACK,
         align: 'left',
         weight: 'bold',
@@ -580,31 +589,20 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
       // placeholder. The empty cell is what the clinician writes into by hand.
       if (raw.trim() === '') return;
 
-      const printed = `${formatValue(field, raw)} ${field.unit}`;
+      const printed = valueWithUnit(field, raw);
       const room = valueRight - valueLeft;
-      if (estimateTextWidth(printed, valueSize) <= room) {
-        blocks.push({
-          kind: 'text',
-          x: valueRight,
-          y: baseline,
-          text: printed,
-          size: valueSize,
-          font: SERIF_STACK,
-          align: 'right',
-        });
-        return;
-      }
-      // A value too long for its cell is shrunk, never clipped or overflowed
-      // into the neighbouring column.
-      const fitted = Math.max(8, Math.floor((valueSize * room) / estimateTextWidth(printed, valueSize)));
+
+      const rtl = startsArabic(raw);
       blocks.push({
         kind: 'text',
-        x: valueRight,
+        x: rtl ? valueRight : valueLeft,
         y: baseline,
         text: printed,
-        size: fitted,
+        size: valueSize,
+        maxWidth: room,
         font: SERIF_STACK,
-        align: 'right',
+        align: rtl ? 'right' : 'left',
+        rtl,
       });
     });
   });
@@ -627,41 +625,59 @@ function printedLabel(field: FieldDefinition): string {
 }
 
 // ----------------------------------------------------------- free-text box
-const BODY_SIZE_PT = 12;
+const BODY_SIZE_PT = ENTRY_SIZE_PT;
 const BODY_INSET_X = 18;
-const BODY_INSET_Y = 26;
+const BODY_INSET_Y = Math.ceil(printPixels(BODY_SIZE_PT)) + 4;
+/** Borrow only unused space from the adjacent section before refusing overflow. */
+export function fitNarratives(
+  report: Pick<EchoReport, 'reportText' | 'conclusion'>,
+  requested: { report: number; conclusion: number },
+) {
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const needed = (text: string) =>
+    Math.max(RESIZE.minHeight, requiredBoxHeight(text, NARRATIVE_BOXES.report.width));
+  const body = needed(report.reportText),
+    summary = needed(report.conclusion);
+  if (body + summary > BOX_CAPACITY) return fitted;
+  const height = Math.min(BOX_CAPACITY - summary, Math.max(fitted.report, body));
+  return {
+    report: height,
+    conclusion: Math.min(BOX_CAPACITY - height, Math.max(fitted.conclusion, summary)),
+  };
+}
 
-function bodyTextBlocks(text: string, box: RectBlock): LayoutBlock[] {
-  if (text.trim() === '') return [];
-  const size = ptToPx(BODY_SIZE_PT);
+function bodyTextBlocks(text: string, box: RectBlock) {
+  const size = printPixels(BODY_SIZE_PT);
   const maxWidth = box.width - BODY_INSET_X * 2;
-  const lineHeight = lineHeightFor(size);
-  const lines = wrapToWidth(text, maxWidth, size);
-
-  return lines.map((line, index) => ({
-    kind: 'text' as const,
-    x: box.x + BODY_INSET_X,
-    y: box.y + BODY_INSET_Y + index * lineHeight,
-    text: line,
-    size,
-    font: SERIF_STACK,
-    align: 'left' as const,
-    rtl: isArabic(line),
-  }));
+  const lines = text.trim() ? wrapToWidth(text, maxWidth, size) : [];
+  const capacity = bodyCapacity(box.height);
+  const visible = lines.slice(0, capacity).map((line, index): TextBlock => {
+    const rtl = startsArabic(line);
+    return {
+      kind: 'text',
+      x: rtl ? box.x + box.width - BODY_INSET_X : box.x + BODY_INSET_X,
+      y: box.y + BODY_INSET_Y + index * lineHeightFor(size),
+      text: line,
+      size,
+      maxWidth,
+      font: rtl ? ARABIC_STACK : SERIF_STACK,
+      align: rtl ? 'right' : 'left',
+      rtl,
+    };
+  });
+  return { visible, overflow: lines.length > capacity };
 }
-/** How many lines of body text fit in a box of the given height. */
+// Include the descent and bottom border below the last baseline.
+const firstLineHeight = BODY_INSET_Y + Math.ceil(printPixels(BODY_SIZE_PT) * 0.35) + 8;
 export function bodyCapacity(boxHeight: number): number {
-  const size = ptToPx(BODY_SIZE_PT);
-  return Math.max(1, Math.floor((boxHeight - BODY_INSET_Y) / lineHeightFor(size)));
+  return Math.max(
+    0,
+    1 + Math.floor((boxHeight - firstLineHeight) / lineHeightFor(printPixels(BODY_SIZE_PT))),
+  );
 }
-
-/** Minimum box height that shows `text` completely. */
 export function requiredBoxHeight(text: string, boxWidth: number): number {
-  const size = ptToPx(BODY_SIZE_PT);
-  const maxWidth = boxWidth - BODY_INSET_X * 2;
-  const lines = wrapToWidth(text, maxWidth, size).length;
-  const minimum = 90;
-  return Math.max(minimum, lines * lineHeightFor(size) + BODY_INSET_Y + 8);
+  const size = printPixels(BODY_SIZE_PT);
+  const count = wrapToWidth(text, boxWidth - 2 * BODY_INSET_X, size).length;
+  return firstLineHeight + (count - 1) * lineHeightFor(size);
 }
-
 export { BODY_INSET_X, BODY_INSET_Y, BODY_SIZE_PT };

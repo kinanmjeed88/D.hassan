@@ -40,6 +40,7 @@ export async function renderReportImage(
   const scale = clampScale(options.scale ?? 2);
   const format = options.format ?? 'png';
   const layout = templateLayout(report, { boxHeights: options.boxHeights, clinic: options.clinic });
+  if (layout.narrativeOverflow) throw new Error('image-text-overflow');
   // The export must contain the logo, so wait for the decode instead of the
   // preview's best-effort synchronous lookup.
   if (layout.blocks.some((block) => block.kind === 'image') && options.clinic?.logo) {
@@ -76,5 +77,12 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 export function blobToUint8(blob: Blob): Promise<Uint8Array> {
-  return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  if (typeof blob.arrayBuffer === 'function')
+    return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/ui/App';
@@ -7,7 +7,7 @@ import { setPlatform } from '@/platform';
 import type { PlatformAdapter } from '@/platform/types';
 
 /** Helper: switch the editor to the mode requested by its action-bar radio. */
-async function switchMode(name: 'Form only' | 'Fill on page' | 'Page image'): Promise<void> {
+async function switchMode(name: 'Form only' | 'Fill on page'): Promise<void> {
   const radios = await screen.findAllByRole('radio', { name });
   await userEvent.click(radios[0]!);
 }
@@ -56,6 +56,8 @@ describe('App', () => {
     // Both the top navigation and the empty state offer the action.
     expect(screen.getAllByRole('button', { name: 'New report' }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('navigation', { name: 'primary' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(screen.getByRole('searchbox', { name: 'Search' })).toBeInTheDocument();
   });
 
@@ -67,9 +69,7 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // The editor opens on the page image: no form, no inputs, no tools.
-    expect(await screen.findByTestId('sheet-image')).toBeInTheDocument();
-    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(await screen.findByLabelText('Patient name')).toBeInTheDocument();
     expect(document.getElementById('field-lvef')).toBeNull();
 
     // The form workspace still holds every control it always had.
@@ -127,7 +127,7 @@ describe('App', () => {
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
-    await screen.findByTestId('sheet-image');
+    await screen.findByLabelText('Patient name');
 
     const toolbars = screen.getAllByRole('toolbar');
     expect(toolbars).toHaveLength(2);
@@ -139,36 +139,76 @@ describe('App', () => {
     }
   });
 
-  it('opens on the page image only, then offers page and form editing', async () => {
+  it('opens directly on the editable sheet and offers form editing', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // Default is the image: the printed page with no options around it.
-    const imageModes = await screen.findAllByRole('radio', { name: 'Page image' });
-    expect(imageModes).toHaveLength(2);
-    for (const radio of imageModes) expect(radio).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('sheet-image')).toBeInTheDocument();
-    expect(screen.queryAllByRole('separator')).toHaveLength(0);
-    expect(screen.queryByLabelText('Patient name', { selector: '#patient-name' })).toBeNull();
-    expect(document.getElementById('field-lvef')).toBeNull();
-
-    // Page mode: the same sheet, now editable in place, with its resize tools.
-    await switchMode('Fill on page');
+    expect(screen.queryByRole('radio', { name: 'Page image' })).toBeNull();
+    expect(screen.queryByTestId('sheet-image')).toBeNull();
+    for (const radio of await screen.findAllByRole('radio', { name: 'Fill on page' }))
+      expect(radio).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
     expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toBeInTheDocument();
     // Still no side panel: editing happens on the page itself.
     expect(document.getElementById('field-lvef')).toBeNull();
 
+    const name = screen.getByLabelText('Patient name', { selector: '.sheet-cell' });
+    await userEvent.type(name, 'أحمد علي');
+    await userEvent.type(screen.getByLabelText('Age'), '٥٤');
+    const doctor = screen.getByLabelText('Referring physician');
+    expect(doctor).toHaveValue('حسن علي عجيل');
+    await userEvent.clear(doctor);
+    await userEvent.type(doctor, 'Dr Ali');
+    const date = (screen.getByLabelText('Study date') as HTMLInputElement).value;
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.click(screen.getByText('Resume report'));
+    expect(screen.getByLabelText('Study date')).toHaveValue(date);
+    expect(screen.getByLabelText('Referring physician')).toHaveValue('Dr Ali');
+    expect(screen.getByLabelText('Age')).toHaveValue('٥٤');
     // Form mode keeps the classic controls and drops every overlay control.
     await switchMode('Form only');
     await waitFor(() => expect(screen.queryAllByRole('separator')).toHaveLength(0));
     expect(document.getElementById('field-lvef')).toBeInTheDocument();
-    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
+  it('preserves four Arabic name parts across composition, blur and mode changes', async () => {
+    render(<App />);
+    await screen.findByText('No reports yet');
+    await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
+    const name = await screen.findByLabelText('Patient name');
+    const full = 'حيدر حسن فاهم كرار';
+    await userEvent.type(name, 'حيدر حسن فاهم ');
+    fireEvent.compositionStart(name);
+    fireEvent.input(name, { target: { value: full }, isComposing: true });
+    fireEvent.compositionEnd(name, { data: 'كرار' });
+    await userEvent.click(screen.getByLabelText('Age'));
+    expect(name).toHaveValue(full);
+    expect(name).toHaveAttribute('autocorrect', 'off');
+    await switchMode('Form only');
+    expect(document.getElementById('patient-name')).toHaveValue(full);
+    await switchMode('Fill on page');
+    expect(screen.getByLabelText('Patient name')).toHaveValue(full);
+  });
+  it('deletes the selected Arabic ending including marks and keeps the change after switching modes', async () => {
+    render(<App />);
+    await screen.findByText('No reports yet');
+    await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
+    const field = (await screen.findByLabelText('Patient name')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'حسن عليّ' } });
+    field.setSelectionRange(4, 7, 'backward');
+    fireEvent(
+      field,
+      new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }),
+    );
+    expect(field).toHaveValue('حسن ');
+    expect(field.selectionStart).toBe(4);
+    await switchMode('Form only');
+    expect(document.getElementById('patient-name')).toHaveValue('حسن ');
+  });
   it('shows live severity feedback while typing a measurement', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());

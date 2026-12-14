@@ -1,3 +1,4 @@
+import { parseMeasurement } from './severity';
 import { filterById, isFilterId, DEFAULT_FILTER_ID } from '@/data/filters';
 import type { ReferenceAlgorithm } from './types';
 
@@ -6,14 +7,13 @@ export const SCHEMA_VERSION = 2;
 
 /**
  * How the report is presented in the editor.
- *  - `preview` : the printed page as an image, nothing else (default).
  *  - `sheet`   : type directly onto the printed page, with the fill-in tools.
  *  - `form`    : the labelled form workspace, page shown read-only beside it.
  */
-export type EditorMode = 'preview' | 'sheet' | 'form';
+export type EditorMode = 'sheet' | 'form';
 
-/** Modes accepted from untrusted input; anything else becomes `preview`. */
-const EDITOR_MODES: readonly EditorMode[] = ['preview', 'sheet', 'form'];
+/** Modes accepted from untrusted input; anything else becomes `sheet`. */
+export const EDITOR_MODES: readonly EditorMode[] = ['sheet', 'form'];
 
 export function isEditorMode(value: unknown): value is EditorMode {
   return typeof value === 'string' && (EDITOR_MODES as readonly string[]).includes(value);
@@ -88,7 +88,7 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
   return {
     id: newReportId(),
     schemaVersion: SCHEMA_VERSION,
-    mode: 'preview',
+    mode: 'sheet',
     boxHeights: null,
     patient: emptyPatient(now),
     filterId: DEFAULT_FILTER_ID,
@@ -139,7 +139,7 @@ export function validatePatient(patient: PatientInfo): ValidationErrors {
   const errors: ValidationErrors = {};
   if (patient.name.trim().length < 2) errors['patient.name'] = 'patientNameRequired';
   if (patient.age.trim() !== '') {
-    const age = Number(patient.age);
+    const age = parseMeasurement(patient.age);
     if (!Number.isFinite(age) || age < 0 || age > 130) errors['patient.age'] = 'patientAgeInvalid';
   }
   if (!DATE_PATTERN.test(patient.studyDate) || Number.isNaN(Date.parse(patient.studyDate))) {
@@ -153,7 +153,7 @@ export function validateReport(report: EchoReport): ValidationErrors {
   const errors = validatePatient(report.patient);
   for (const finding of report.findings) {
     if (finding.value.trim() === '') continue;
-    const parsed = Number(finding.value);
+    const parsed = parseMeasurement(finding.value);
     if (!Number.isFinite(parsed)) errors[`finding.${finding.fieldId}`] = 'notANumber';
   }
   return errors;
@@ -193,9 +193,8 @@ export function parseReport(input: unknown): EchoReport | null {
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
-    // Reports saved before the image-first editor have no `mode`; they open in
-    // the default presentation and nothing about their content changes.
-    mode: isEditorMode(record['mode']) ? record['mode'] : 'preview',
+    // Legacy preview reports open directly on the editable sheet.
+    mode: isEditorMode(record['mode']) ? record['mode'] : 'sheet',
     boxHeights: parseBoxHeights(record['boxHeights']),
     patient: {
       name: asString(patient['name']),

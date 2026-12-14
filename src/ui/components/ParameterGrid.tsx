@@ -79,10 +79,11 @@ export function ParameterGrid({
                   <div className="parameter-control">
                     <div className="parameter-input-wrap">
                       <input
+                        dir="auto"
                         id={inputId}
                         className="parameter-input"
                         type="text"
-                        inputMode="decimal"
+                        inputMode="text"
                         value={value}
                         placeholder="—"
                         onChange={(event) => onChange(field.id, event.target.value)}
@@ -106,6 +107,7 @@ export function ParameterGrid({
                     )}
                   </div>
                   <input
+                    dir="auto"
                     className="parameter-note"
                     type="text"
                     placeholder={language === 'ar' ? 'ملاحظة' : 'Note'}

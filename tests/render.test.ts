@@ -1,3 +1,4 @@
+import { renderReportImage } from '@/services/exportImage';
 import { describe, expect, it, vi } from 'vitest';
 import {
   countLines,
@@ -219,25 +220,25 @@ describe('templateLayout', () => {
     for (const block of table) expect(block).not.toMatchObject({ text: 'mmHg' });
   });
 
-  it('writes values from the right edge of their cell', () => {
+  it('writes values from the left edge of their cell', () => {
     const layout = templateLayout(sheetReport());
     const values = layout.blocks.filter(
       (block): block is Extract<(typeof layout.blocks)[number], { kind: 'text' }> =>
-        block.kind === 'text' && block.align === 'right' && ['58 %', '50 mm', '28 mmHg'].includes(block.text),
+        block.kind === 'text' && block.align === 'left' && ['58 %', '50 mm', '28 mmHg'].includes(block.text),
     );
     expect(values).toHaveLength(3);
     for (const block of values) {
-      // Right-anchored runs sit inside the value column, near its far edge.
+      // Latin and numeric runs start inside the value column.
       expect(block.x).toBeGreaterThan(PARAMETER_TABLE.columns[1]!);
     }
   });
 
-  it('writes the patient entries from the right edge of their box', () => {
+  it('aligns English names left but numeric ages right', () => {
     const layout = templateLayout(sheetReport());
     const name = layout.blocks.find((block) => block.kind === 'text' && block.text === 'Ahmad Ali');
     expect(name).toMatchObject({
-      align: 'right',
-      x: PATIENT_GRID.rightBox.x + PATIENT_GRID.rightBox.width - PATIENT_GRID.valuePadding,
+      align: 'left',
+      x: PATIENT_GRID.rightBox.x + PATIENT_GRID.valuePadding,
     });
     const age = layout.blocks.find((block) => block.kind === 'text' && block.text === '54');
     expect(age).toMatchObject({
@@ -394,7 +395,7 @@ describe('text metrics', () => {
 
 describe('body box helpers', () => {
   it('reports how many lines fit', () => {
-    expect(bodyCapacity(552)).toBeGreaterThan(10);
+    expect(bodyCapacity(552)).toBe(13);
     expect(bodyCapacity(80)).toBeGreaterThanOrEqual(1);
   });
 
@@ -427,18 +428,34 @@ describe('paintTemplate', () => {
     expect(rtlCalls.length).toBeGreaterThan(0);
   });
 
-  it('fits header runs to the measured reference width', () => {
-    const layout = templateLayout(createEmptyReport());
-    const { context, calls } = recorder();
-    paintTemplate(context, layout);
-    const index = calls.indexOf(HEADER.reportTitle.text);
-    expect(index).toBeGreaterThanOrEqual(0);
-    // measureText was consulted for the fitted runs.
-    expect(
-      (context.measureText as unknown as { mock: { calls: unknown[] } }).mock.calls.length,
-    ).toBeGreaterThan(3);
+  it('uses 18pt titles, 16pt headings and 14pt entries at A4 resolution', () => {
+    const layout = templateLayout(sheetReport());
+    for (const block of layout.blocks) {
+      if (block.kind !== 'text') continue;
+      const title = [HEADER.reportTitle.text, HEADER.doctorName.text].includes(block.text);
+      const isHeading = ['Report', 'Conclusion', 'Parameter Values'].includes(block.text);
+      expect(block.size).toBeCloseTo(((title ? 18 : isHeading ? 16 : 14) * 167.6) / 72);
+    }
   });
-
+  it('keeps bilingual baselines apart and refuses to save a truncated image', async () => {
+    const report = {
+      ...sheetReport(),
+      reportText: 'الأول\nSecond\nالثالث',
+      conclusion: 'نتيجة\nConclusion text',
+    };
+    for (const key of ['reportText', 'conclusion'] as const) {
+      const layout = templateLayout(report);
+      expect(layout.narrativeOverflow).toBe(false);
+      const lines = layout.blocks.flatMap((b) =>
+        b.kind === 'text' && report[key].split('\n').includes(b.text) ? [b.y] : [],
+      );
+      expect(lines.length).toBe(report[key].split('\n').length);
+      expect(lines[1]! - lines[0]!).toBeGreaterThan(37);
+      await expect(renderReportImage({ ...report, [key]: 'طبيعي\n'.repeat(30) })).rejects.toThrow(
+        'image-text-overflow',
+      );
+    }
+  });
   it('clamps the export scale', () => {
     expect(clampScale(0)).toBe(1);
     expect(clampScale(9)).toBe(4);
@@ -459,3 +476,18 @@ describe('formatIsoDate', () => {
     expect(formatIsoDate('unknown')).toBe('unknown');
   });
 });
+it.each(['reportText', 'conclusion'] as const)(
+  'borrows unused space for %s without moving the footer',
+  (key) => {
+    const lines = Array.from({ length: key === 'reportText' ? 15 : 8 }, (_, i) => `سطر ${i}`);
+    const layout = templateLayout({ ...sheetReport(), [key]: lines.join('\n') });
+    expect(layout.narrativeOverflow).toBe(false);
+    expect(layout.height).toBe(TEMPLATE_HEIGHT);
+    expect(layout.contentBottom).toBeLessThanOrEqual(FOOTER.top);
+    expect(
+      layout.blocks.flatMap((block) =>
+        block.kind === 'text' && block.text.startsWith('سطر ') ? [block.text] : [],
+      ),
+    ).toEqual(lines);
+  },
+);

@@ -1,3 +1,4 @@
+import { sanitiseSegment } from '@/core/paths';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -38,21 +39,31 @@ export class CapacitorAdapter implements PlatformAdapter {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   }
 
-  async saveExport(fileName: string, bytes: Uint8Array, _mimeType: string): Promise<SaveResult> {
-    return this.writeAndShare(fileName, bytes);
+  async saveExport(
+    fileName: string,
+    bytes: Uint8Array,
+    _mimeType: string,
+    doctorName = EXPORT_FOLDER,
+  ): Promise<SaveResult> {
+    const folder = sanitiseSegment(doctorName, EXPORT_FOLDER).replace(/^\.+$/, EXPORT_FOLDER);
+    return this.writeAndShare(fileName, bytes, folder);
   }
 
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
     return this.writeAndShare(fileName, bytes);
   }
 
-  private async writeAndShare(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
+  private async writeAndShare(
+    fileName: string,
+    bytes: Uint8Array,
+    folder = EXPORT_FOLDER,
+  ): Promise<SaveResult> {
     try {
-      await Filesystem.mkdir({ path: EXPORT_FOLDER, directory: Directory.Documents, recursive: true }).catch(
+      await Filesystem.mkdir({ path: folder, directory: Directory.Documents, recursive: true }).catch(
         () => undefined,
       );
       const result = await Filesystem.writeFile({
-        path: `${EXPORT_FOLDER}/${fileName}`,
+        path: `${folder}/${fileName}`,
         data: toBase64(bytes),
         directory: Directory.Documents,
         recursive: true,
@@ -62,7 +73,7 @@ export class CapacitorAdapter implements PlatformAdapter {
         url: result.uri,
         dialogTitle: 'Share report',
       }).catch(() => undefined);
-      return { location: `Documents/${EXPORT_FOLDER}`, path: result.uri };
+      return { location: `Documents/${folder}`, path: result.uri };
     } catch (error) {
       throw new PlatformError(`android-write-failed:${String(error)}`, 'io');
     }

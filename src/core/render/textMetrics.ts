@@ -137,9 +137,9 @@ export function estimateTextWidth(text: string, sizePx: number): number {
   return em * sizePx;
 }
 
-/** Line height for a font size, matching Word's single spacing closely enough. */
+/** Leave room for Arabic marks and descenders on adjacent lines. */
 export function lineHeightFor(sizePx: number): number {
-  return Math.round(sizePx * 1.22);
+  return Math.ceil(sizePx * 1.18);
 }
 
 /**
@@ -190,4 +190,8 @@ export function wrapToWidth(text: string, maxWidth: number, sizePx: number): str
 /** Number of visual lines a text block occupies inside `maxWidth`. */
 export function countLines(text: string, maxWidth: number, sizePx: number): number {
   return wrapToWidth(text, maxWidth, sizePx).length;
+}
+
+export function startsArabic(text: string): boolean {
+  return isArabicText(text.match(/\p{L}/u)?.[0] ?? '');
 }

@@ -163,7 +163,7 @@ textarea {
   top: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: auto minmax(180px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 18px;
   height: var(--shell-top);
@@ -227,7 +227,24 @@ textarea {
 }
 
 /* Search ------------------------------------------------------------- */
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.header-tools .icon-button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+}
+.icon-button svg {
+  width: 22px;
+  height: 22px;
+}
 .searchbar {
+  margin: 12px auto 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -750,28 +767,51 @@ textarea {
 
 /*
  * Presentation modes.
- *  - `mode-preview`: the printed page alone, centred, at the width of the
- *    column it shares with the page frame (nothing else is rendered).
  *  - `mode-sheet`: the editable page alone.
  *  - `mode-form`: the labelled form beside the read-only page.
  */
-.editor-grid.mode-preview,
 .editor-grid.mode-sheet {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
 }
 
-.editor-grid.mode-preview .editor-page,
 .editor-grid.mode-sheet .editor-page {
+  direction: ltr;
+  aspect-ratio: 1387/1962;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  overflow-anchor: none;
   width: 100%;
   max-width: 900px;
   min-width: 0;
+  max-width: min(
+    900px,
+    calc((100svh - var(--shell-top) - var(--actions-h) - 44px - var(--safe-bottom)) * 210 / 297)
+  );
 }
-
-.editor-grid.mode-preview .sheet {
-  cursor: default;
+.sheet-frame {
+  width: 100%;
+  position: relative;
+  overflow: clip;
 }
-
+.sheet-frame .sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  width: var(--paper-width, 100%);
+  transform: scale(var(--paper-scale, 1));
+}
+@media print {
+  .sheet-frame {
+    width: 100% !important;
+  }
+  .sheet-frame .sheet {
+    width: 100%;
+    transform: none;
+  }
+}
 .editor-form {
   display: flex;
   flex-direction: column;
@@ -831,8 +871,9 @@ textarea {
   direction: rtl;
 }
 
-.patient-form .form-field input {
-  text-align: right;
+input[dir='auto'],
+textarea[dir='auto'] {
+  text-align: start;
 }
 
 .patient-form .form-field label {
@@ -1440,14 +1481,18 @@ textarea {
 
 @media (max-width: 940px) {
   .topbar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px;
     height: auto;
     padding: calc(var(--safe-top) + 12px) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
   }
 
+  .topnav {
+    grid-column: 1/-1;
+    flex-wrap: wrap;
+  }
   .searchbar {
-    max-width: none;
+    max-width: calc(100% - 28px);
   }
 
   .main {
@@ -1520,7 +1565,7 @@ textarea {
   box-shadow: var(--shadow-md);
   overflow: hidden;
   direction: ltr;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
   /*
    * Text selection must stay possible: the editable cells are real inputs on
    * top of the canvas, and `user-select: none` made Android place the caret at
@@ -1553,14 +1598,25 @@ textarea {
   height: 100%;
 }
 
-/*
- * One editable cell.
- *
- * `--cell-font` carries the *painted* size (template px × the current display
- * scale) and `--cell-align` the entry side, so the typed glyphs land exactly
- * where the printed ones would. The cell is bottom-aligned to the printed
- * baseline with a 1.12 line box, which keeps the caret on that baseline.
- */
+/* Entries and paper scale together, without changing the document font. */
+.sheet-entry {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  font: var(--cell-font) var(--font-doc-ar);
+  color: #111;
+}
+.sheet-entry .sheet-cell {
+  position: static;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding: 0 0.25em;
+}
+.sheet-entry span {
+  white-space: nowrap;
+  pointer-events: none;
+}
 .sheet-cell {
   position: absolute;
   margin: 0;
@@ -1576,25 +1632,16 @@ textarea {
   /*
    * No `direction` here on purpose: the cells carry `dir="auto"`, and an
    * author-level `direction` would override that hint, forcing Arabic entries
-   * to lay out left-to-right. Alignment still follows the printed cell.
+   * to lay out left-to-right. Alignment follows the content.
    */
-  text-align: var(--cell-align, left);
+  text-align: start;
   outline: none;
   transition:
     background 0.12s ease,
     box-shadow 0.12s ease;
 }
 
-/* Patient cells are single-line fields: centre them on their row. */
-.sheet-cell[data-kind='patient'] {
-  display: flex;
-  align-items: center;
-}
-
 .sheet-cell[data-kind='parameter'] {
-  display: flex;
-  align-items: flex-end;
-  height: auto;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1608,8 +1655,8 @@ textarea {
 }
 
 .sheet-cell[type='date'] {
-  font-family: var(--font-ui);
-  font-size: calc(var(--cell-font, 14px) * 0.82) !important;
+  font-family: var(--font-doc);
+  font-variant-numeric: tabular-nums;
   padding: 0 4px;
 }
 
@@ -1621,17 +1668,19 @@ textarea {
  * `overflow: auto` replaces the old `hidden`: a long report is never invisible.
  */
 .sheet-text {
-  padding: 9px 14px;
+  padding: 5px 8px;
   resize: none;
   overflow: auto;
   overscroll-behavior: contain;
-  line-height: 1.5;
-  font-size: clamp(9px, 1.5vw, 16px);
+  line-height: 1.18;
+  font-size: var(--cell-font, 16px);
   text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   /* Neutral default; `dir="auto"` on the element decides per content. */
   unicode-bidi: plaintext;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
 }
 
 .sheet-text::placeholder {

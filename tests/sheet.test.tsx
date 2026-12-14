@@ -182,11 +182,13 @@ describe('EditableSheet', () => {
     expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '58');
   });
 
-  it('fills every cell from the right edge', () => {
+  it('uses 16px throughout the sheet and aligns age right in a date-sized cell', () => {
     mount();
-    for (const label of ['Patient name', 'Age', 'Referring physician', 'LVEF', 'PASP']) {
-      expect(screen.getByLabelText(label).className).toContain('align-right');
-    }
+    const age = screen.getByLabelText('Age');
+    const date = screen.getByLabelText('Study date');
+    expect(age).toHaveStyle({ textAlign: 'right' });
+    expect(age.parentElement!.style.width).toBe(date.parentElement!.style.width);
+    expect(age.closest<HTMLElement>('.sheet')!.style.getPropertyValue('--cell-font')).toBe('16px');
   });
 
   it('hides the fill-in tools in the clean page mode', () => {
@@ -218,4 +220,102 @@ describe('EditableSheet', () => {
     fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'Normal LV.' } });
     expect(props.onNarrativeChange).toHaveBeenCalledWith({ report: 'Normal LV.' });
   });
+});
+it('renders patient data only in inputs and shows measurement suffixes', () => {
+  const context = document.createElement('canvas').getContext('2d')!;
+  const draw = vi.spyOn(context, 'fillText');
+  const get = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+  try {
+    const report = createEmptyReport();
+    report.patient.name = 'آدم فاضل';
+    mount({
+      report: {
+        ...report,
+        findings: [
+          { fieldId: 'lvef', value: '58', note: '' },
+          { fieldId: 'lvedd', value: '50', note: '' },
+        ],
+      },
+    });
+    expect(screen.getByDisplayValue('آدم فاضل')).toBeInTheDocument();
+    expect(draw.mock.calls.map((call) => call[0])).not.toContain('آدم فاضل');
+    expect(screen.getByText('%')).toBeVisible();
+    expect(screen.getByText('mm')).toBeVisible();
+  } finally {
+    get.mockRestore();
+  }
+});
+it('fits the whole A4 sheet to phone width and keeps the 16px authoring font on resize', () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = (width) =>
+          callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    mount();
+    const frame = document.querySelector<HTMLElement>('.sheet-frame')!;
+    const sheet = frame.querySelector<HTMLElement>('.sheet')!;
+    expect(frame.style.aspectRatio).toBe(`${TEMPLATE_WIDTH} / ${TEMPLATE_HEIGHT}`);
+    for (const width of [320, 390, 768, 360]) {
+      resize(width);
+      expect(
+        parseFloat(frame.style.getPropertyValue('--paper-width')) *
+          Number(frame.style.getPropertyValue('--paper-scale')),
+      ).toBeCloseTo(width);
+      expect(sheet.style.getPropertyValue('--cell-font')).toBe('16px');
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it('zooms between fit and 4x around two fingers without claiming ordinary touches', () => {
+  mount();
+  const frame = document.querySelector<HTMLElement>('.sheet-frame')!;
+  const parent = frame.parentElement!;
+  const fingers = (x: number) => [
+    { clientX: 0, clientY: 20 },
+    { clientX: x, clientY: 20 },
+  ];
+  expect(fireEvent.touchStart(parent, { touches: fingers(20).slice(0, 1) })).toBe(true);
+  fireEvent.touchStart(parent, { touches: fingers(50) });
+  fireEvent.touchMove(parent, { touches: fingers(100) });
+  expect(frame.style.width).toBe('200%');
+  fireEvent.touchMove(parent, { touches: fingers(400) });
+  expect(frame.style.width).toBe('400%');
+  fireEvent.touchEnd(parent);
+  fireEvent.touchStart(parent, { touches: fingers(200) });
+  fireEvent.touchMove(parent, { touches: fingers(20) });
+  expect(frame.style.width).toBe('100%');
+  expect(parent.scrollLeft).toBe(0);
+});
+it('fits an overflowing Arabic name after blur without altering the input value', () => {
+  const report = createEmptyReport();
+  report.patient.name = 'حيدر حسن فاهم كرار';
+  mount({ report });
+  const field = screen.getByLabelText('Patient name') as HTMLInputElement;
+  Object.defineProperties(field, { clientWidth: { value: 140 }, scrollWidth: { value: 175 } });
+  field.style.padding = '4px';
+  const nativeStyle = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+    const style = nativeStyle(el);
+    if (el === field) style.fontSize = '16px';
+    return style;
+  });
+  try {
+    field.focus();
+    field.blur();
+    expect(parseFloat(field.style.fontSize)).toBeLessThan(16);
+    expect(field.value).toBe(report.patient.name);
+    field.focus();
+    expect(field.style.fontSize).toBe('');
+  } finally {
+    spy.mockRestore();
+  }
 });

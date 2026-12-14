@@ -187,6 +187,7 @@ interface ClinicIdentitySectionProps {
  */
 function ClinicIdentitySection({ settings, language, onChange }: ClinicIdentitySectionProps): JSX.Element {
   const clinic = settings.clinic;
+  const [editing, setEditing] = useState<{ key: string; value: string } | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
 
   const patchClinic = (patch: Partial<ClinicProfile>): void => {
@@ -244,10 +245,14 @@ function ClinicIdentitySection({ settings, language, onChange }: ClinicIdentityS
             <span>{language === 'ar' ? field.labelAr : field.labelEn}</span>
             <input
               type="text"
-              dir={/[a-zA-Z]/.test(clinic[field.key]) ? 'ltr' : 'rtl'}
-              value={clinic[field.key]}
+              dir="auto"
+              value={editing?.key === field.key ? editing.value : clinic[field.key]}
+              onBlur={() => setEditing(null)}
               placeholder={DEFAULT_CLINIC_PROFILE[field.key]}
-              onChange={(event) => patchClinic({ [field.key]: event.target.value } as Partial<ClinicProfile>)}
+              onChange={(event) => {
+                setEditing({ key: field.key, value: event.target.value });
+                patchClinic({ [field.key]: event.target.value } as Partial<ClinicProfile>);
+              }}
             />
           </label>
         ))}
