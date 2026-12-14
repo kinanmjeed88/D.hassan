@@ -101,9 +101,16 @@ jobs:
           path.write_text(text)
           PY
 
-      - name: Assemble signed release APK
+      - name: Assemble signed release APK and bundle
         working-directory: android
-        run: ./gradlew assembleRelease bundleRelease --no-daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace > /tmp/gradle-release.log 2>&1; then
+            tail -120 /tmp/gradle-release.log
+            exit 1
+          fi
+          tail -30 /tmp/gradle-release.log
 
       - name: Publish GitHub release
         env:
