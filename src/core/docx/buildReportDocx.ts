@@ -14,7 +14,8 @@ import {
   WidthType,
 } from 'docx';
 import { DEFAULT_CLINIC_PROFILE, clinicLogoBytes, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
-import { formatValue } from '@/core/panel';
+import { startsArabic } from '@/core/render/textMetrics';
+import { valueWithUnit } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import { fieldById } from '@/data/fields';
 import {
@@ -110,7 +111,7 @@ export function buildReportDocx(report: EchoReport, options: DocxOptions = {}): 
 export const formatDisplayDate = formatIsoDate;
 
 export async function packReportDocx(report: EchoReport, options: DocxOptions = {}): Promise<Uint8Array> {
-  const buffer = await Packer.toBuffer(buildReportDocx(report, options));
+  const buffer = await Packer.toArrayBuffer(buildReportDocx(report, options));
   return new Uint8Array(buffer);
 }
 
@@ -368,14 +369,15 @@ function patientGrid(report: EchoReport): Table {
       verticalAlign: VerticalAlign.CENTER,
       children: [
         new Paragraph({
-          // Arabic document: entries start at the right edge of the cell.
-          alignment: AlignmentType.RIGHT,
+          // docx mirrors LEFT to RIGHT automatically in bidirectional paragraphs.
+          bidirectional: startsArabic(text),
+          alignment: AlignmentType.LEFT,
           children: [
             new TextRun({
               text: text === '' ? ' ' : text,
               font: FONT,
               size: Math.round(PATIENT_GRID.valueSizePt * 2),
-              rightToLeft: /[\u0600-\u06FF]/.test(text),
+              rightToLeft: startsArabic(text),
             }),
           ],
         }),
@@ -481,9 +483,7 @@ function parameterTable(report: EchoReport): Table {
       });
     }
 
-    // "58 %", "50 mm", "28 mmHg": same text as on the sheet, written from the
-    // cell's right edge like every other Arabic-document entry.
-    const printed = `${formatValue(field, raw)} ${field.unit}`;
+    const printed = valueWithUnit(field, raw);
     return new TableCell({
       width: { size: width, type: WidthType.DXA },
       borders: rules(PARAMETER_TABLE.borderWeight),
@@ -491,7 +491,8 @@ function parameterTable(report: EchoReport): Table {
       verticalAlign: VerticalAlign.CENTER,
       children: [
         new Paragraph({
-          alignment: AlignmentType.RIGHT,
+          bidirectional: startsArabic(printed),
+          alignment: AlignmentType.LEFT,
           children: [new TextRun({ text: printed, font: FONT, size: 24 })],
         }),
       ],
@@ -537,13 +538,15 @@ function narrativeBox(text: string, heightPx: number): Table {
       : text.split(/\r?\n/).map(
           (line) =>
             new Paragraph({
+              bidirectional: startsArabic(line),
+              alignment: AlignmentType.LEFT,
               spacing: { after: 40 },
               children: [
                 new TextRun({
                   text: line,
                   font: FONT,
                   size: 24,
-                  rightToLeft: /[\u0600-\u06FF]/.test(line),
+                  rightToLeft: startsArabic(line),
                 }),
               ],
             }),

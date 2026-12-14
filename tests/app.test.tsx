@@ -162,11 +162,24 @@ describe('App', () => {
     // Still no side panel: editing happens on the page itself.
     expect(document.getElementById('field-lvef')).toBeNull();
 
+    const name = screen.getByLabelText('Patient name', { selector: '.sheet-cell' });
+    await userEvent.type(name, 'أحمد علي');
+    await userEvent.type(screen.getByLabelText('Age'), '٥٤');
+    const doctor = screen.getByLabelText('Referring physician');
+    expect(doctor).toHaveValue('حسن علي عجيل');
+    await userEvent.clear(doctor);
+    await userEvent.type(doctor, 'Dr Ali');
+    const date = (screen.getByLabelText('Study date') as HTMLInputElement).value;
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.click(screen.getByText('Resume report'));
+    expect(screen.getByLabelText('Study date')).toHaveValue(date);
+    expect(screen.getByLabelText('Referring physician')).toHaveValue('Dr Ali');
+    expect(screen.getByLabelText('Age')).toHaveValue('٥٤');
     // Form mode keeps the classic controls and drops every overlay control.
     await switchMode('Form only');
     await waitFor(() => expect(screen.queryAllByRole('separator')).toHaveLength(0));
     expect(document.getElementById('field-lvef')).toBeInTheDocument();
-    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
   it('shows live severity feedback while typing a measurement', async () => {

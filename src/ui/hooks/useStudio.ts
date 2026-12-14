@@ -160,12 +160,13 @@ export function useStudio(options: UseStudioOptions): Studio {
   // -------------------------------------------------------------------- actions
   const createReport = useCallback(() => {
     const base = createEmptyReport(now());
+    base.patient.referredBy = settings.clinic.doctorName;
     const filterId =
       settings.rememberLastFilter && settings.lastFilterId ? settings.lastFilterId : base.filterId;
     const seeded = withFilterFindings(base, filterId as ReferenceAlgorithm);
     setActiveReport(seeded);
     setDirty(true);
-  }, [now, settings.lastFilterId, settings.rememberLastFilter]);
+  }, [now, settings.clinic.doctorName, settings.lastFilterId, settings.rememberLastFilter]);
 
   const openReport = useCallback(
     (id: string) => {
@@ -290,11 +291,12 @@ export function useStudio(options: UseStudioOptions): Studio {
       try {
         const saved = await ensureSaved(report);
         const bytes = await createDocx(saved, settings);
-        const fileName = exportFileName(saved, 'docx', settings);
+        const fileName = exportFileName(saved, 'docx', settings, platform.kind === 'android');
         const result = await platform.saveExport(
           fileName,
           bytes,
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          settings.clinic.doctorName,
         );
         if (settings.autoSaveOnExport && saved !== report) setDirty(false);
         notify('success', `exportSuccess ${result.location}/${fileName}`);
@@ -315,11 +317,12 @@ export function useStudio(options: UseStudioOptions): Studio {
       try {
         const saved = await ensureSaved(report);
         const { bytes, extension } = await createImage(saved, settings);
-        const fileName = exportFileName(saved, extension, settings);
+        const fileName = exportFileName(saved, extension, settings, platform.kind === 'android');
         const result = await platform.saveExport(
           fileName,
           bytes,
           extension === 'png' ? 'image/png' : 'image/jpeg',
+          settings.clinic.doctorName,
         );
         notify('success', `exportSuccess ${result.location}/${fileName}`);
       } catch (error) {

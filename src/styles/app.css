@@ -831,8 +831,9 @@ textarea {
   direction: rtl;
 }
 
-.patient-form .form-field input {
-  text-align: right;
+input[dir='auto'],
+textarea[dir='auto'] {
+  text-align: start;
 }
 
 .patient-form .form-field label {
@@ -1561,6 +1562,24 @@ textarea {
  * where the printed ones would. The cell is bottom-aligned to the printed
  * baseline with a 1.12 line box, which keeps the caret on that baseline.
  */
+.sheet-entry {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  font: var(--cell-font) var(--font-doc-ar);
+  color: #111;
+}
+.sheet-entry .sheet-cell {
+  position: static;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  padding: 0 0.25em;
+}
+.sheet-entry span {
+  white-space: nowrap;
+  pointer-events: none;
+}
 .sheet-cell {
   position: absolute;
   margin: 0;
@@ -1576,25 +1595,16 @@ textarea {
   /*
    * No `direction` here on purpose: the cells carry `dir="auto"`, and an
    * author-level `direction` would override that hint, forcing Arabic entries
-   * to lay out left-to-right. Alignment still follows the printed cell.
+   * to lay out left-to-right. Alignment follows the content.
    */
-  text-align: var(--cell-align, left);
+  text-align: start;
   outline: none;
   transition:
     background 0.12s ease,
     box-shadow 0.12s ease;
 }
 
-/* Patient cells are single-line fields: centre them on their row. */
-.sheet-cell[data-kind='patient'] {
-  display: flex;
-  align-items: center;
-}
-
 .sheet-cell[data-kind='parameter'] {
-  display: flex;
-  align-items: flex-end;
-  height: auto;
   font-variant-numeric: tabular-nums;
 }
 

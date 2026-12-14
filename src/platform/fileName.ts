@@ -13,13 +13,16 @@ export function exportFileName(
   report: EchoReport,
   extension: 'docx' | 'png' | 'jpg' | 'zip',
   settings?: Pick<AppSettings, 'includePatientNameInFileName'>,
+  patientFirst = false,
 ): string {
-  const parts = [report.patient.studyDate || 'undated'];
+  const parts = [sanitiseSegment(report.patient.studyDate, 'undated')];
   if (settings?.includePatientNameInFileName !== false) {
-    parts.push(sanitiseSegment(report.patient.name, 'patient').replace(/\s+/g, '-'));
+    const name = sanitiseSegment(report.patient.name, 'patient');
+    if (patientFirst) parts.unshift(name);
+    else parts.push(name.replace(/\s+/g, '-'));
   }
   parts.push('EchoReport');
-  const shortId = report.id.replace(/-/g, '').slice(0, 6);
+  const shortId = sanitiseSegment(report.id, 'report').replace(/-/g, '').slice(0, 6);
   return `${parts.join('_')}_${shortId}.${extension}`;
 }
 

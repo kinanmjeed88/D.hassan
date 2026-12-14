@@ -219,30 +219,30 @@ describe('templateLayout', () => {
     for (const block of table) expect(block).not.toMatchObject({ text: 'mmHg' });
   });
 
-  it('writes values from the right edge of their cell', () => {
+  it('writes values from the left edge of their cell', () => {
     const layout = templateLayout(sheetReport());
     const values = layout.blocks.filter(
       (block): block is Extract<(typeof layout.blocks)[number], { kind: 'text' }> =>
-        block.kind === 'text' && block.align === 'right' && ['58 %', '50 mm', '28 mmHg'].includes(block.text),
+        block.kind === 'text' && block.align === 'left' && ['58 %', '50 mm', '28 mmHg'].includes(block.text),
     );
     expect(values).toHaveLength(3);
     for (const block of values) {
-      // Right-anchored runs sit inside the value column, near its far edge.
+      // Latin and numeric runs start inside the value column.
       expect(block.x).toBeGreaterThan(PARAMETER_TABLE.columns[1]!);
     }
   });
 
-  it('writes the patient entries from the right edge of their box', () => {
+  it('writes the patient entries from the left edge of their box', () => {
     const layout = templateLayout(sheetReport());
     const name = layout.blocks.find((block) => block.kind === 'text' && block.text === 'Ahmad Ali');
     expect(name).toMatchObject({
-      align: 'right',
-      x: PATIENT_GRID.rightBox.x + PATIENT_GRID.rightBox.width - PATIENT_GRID.valuePadding,
+      align: 'left',
+      x: PATIENT_GRID.rightBox.x + PATIENT_GRID.valuePadding,
     });
     const age = layout.blocks.find((block) => block.kind === 'text' && block.text === '54');
     expect(age).toMatchObject({
-      align: 'right',
-      x: PATIENT_GRID.leftBox.x + PATIENT_GRID.leftBox.width - PATIENT_GRID.valuePadding,
+      align: 'left',
+      x: PATIENT_GRID.leftBox.x + PATIENT_GRID.valuePadding,
     });
   });
 

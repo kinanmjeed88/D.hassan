@@ -67,6 +67,9 @@ export function SheetCanvas({
         ...report,
         // Blanking the text the inputs already show keeps the page free of
         // double-printed values while it is being edited.
+        patient: paintCellValues
+          ? report.patient
+          : { ...report.patient, name: '', age: '', studyDate: '', referredBy: '' },
         findings: paintCellValues
           ? report.findings
           : report.findings.map((finding) => ({ ...finding, value: '' })),
@@ -121,7 +124,7 @@ export interface EditableSheetProps {
  *
  * The template is painted onto a canvas at its native resolution and transparent
  * inputs are positioned exactly over its cells, so the clinician types straight
- * onto the sheet. Every cell is entered from its right edge (Arabic document).
+ * onto the sheet. Each entry follows its own writing direction.
  *
  * The canvas deliberately paints *no* value or narrative text here: the inputs
  * are the single renderer of what is being typed. That removes the two failure
@@ -242,14 +245,12 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
       height: number;
     },
     fontSizePx: number,
-    align: 'left' | 'right',
   ): SheetVars => ({
     left: `${(box.x / TEMPLATE_WIDTH) * 100}%`,
     top: `${(box.y / hotspots.pageHeight) * 100}%`,
     width: `${(box.width / TEMPLATE_WIDTH) * 100}%`,
     height: `${(box.height / hotspots.pageHeight) * 100}%`,
     '--cell-font': `${Math.max(9, fontSizePx * scale)}px`,
-    '--cell-align': align,
   });
 
   const textStyle = (box: { x: number; y: number; width: number; height: number }): SheetVars => ({
@@ -278,25 +279,29 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         paintNarrative={false}
       />
 
-      {hotspots.cells.map((cell) => (
-        <input
-          key={cell.key}
-          className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
-          style={cellStyle(cell.box, cell.fontSizePx, cell.align)}
-          value={cellValue(cell.key)}
-          aria-label={cell.label}
-          inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
-          // `dir="auto"` lets the browser derive the paragraph direction from the
-          // first strong character, so Arabic, Latin and digits all behave the
-          // same way as the printed sheet instead of being forced LTR.
-          dir="auto"
-          data-kind={cell.kind}
-          // The native picker keeps the stored ISO value valid; CSS anchors its
-          // segments to the cell's right edge like every other entry.
-          type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
-          onChange={(event) => setCell(cell.key, event.target.value)}
-        />
-      ))}
+      {hotspots.cells.map((cell) => {
+        const value = cellValue(cell.key);
+        const showUnit = cell.unit && value.trim() && !value.trimEnd().endsWith(cell.unit);
+        return (
+          <div key={cell.key} className="sheet-entry" style={cellStyle(cell.box, cell.fontSizePx)}>
+            <input
+              className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
+              value={value}
+              aria-label={cell.label}
+              inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
+              // `dir="auto"` lets the browser derive the paragraph direction from the
+              // first strong character, so Arabic, Latin and digits all behave the
+              // same way as the printed sheet instead of being forced LTR.
+              dir="auto"
+              data-kind={cell.kind}
+              // Keep the ISO date intact across editor modes.
+              type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
+              onChange={(event) => setCell(cell.key, event.target.value)}
+            />
+            {showUnit && <span dir="ltr">{cell.unit}</span>}
+          </div>
+        );
+      })}
 
       <textarea
         className="sheet-cell sheet-text"

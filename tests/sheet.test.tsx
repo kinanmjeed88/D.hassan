@@ -219,3 +219,27 @@ describe('EditableSheet', () => {
     expect(props.onNarrativeChange).toHaveBeenCalledWith({ report: 'Normal LV.' });
   });
 });
+it('renders patient data only in inputs and shows measurement suffixes', () => {
+  const context = document.createElement('canvas').getContext('2d')!;
+  const draw = vi.spyOn(context, 'fillText');
+  const get = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+  try {
+    const report = createEmptyReport();
+    report.patient.name = 'آدم فاضل';
+    mount({
+      report: {
+        ...report,
+        findings: [
+          { fieldId: 'lvef', value: '58', note: '' },
+          { fieldId: 'lvedd', value: '50', note: '' },
+        ],
+      },
+    });
+    expect(screen.getByDisplayValue('آدم فاضل')).toBeInTheDocument();
+    expect(draw.mock.calls.map((call) => call[0])).not.toContain('آدم فاضل');
+    expect(screen.getByText('%')).toBeVisible();
+    expect(screen.getByText('mm')).toBeVisible();
+  } finally {
+    get.mockRestore();
+  }
+});

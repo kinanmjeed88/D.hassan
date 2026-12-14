@@ -1,3 +1,4 @@
+import { parseMeasurement } from './severity';
 import { filterById, isFilterId, DEFAULT_FILTER_ID } from '@/data/filters';
 import type { ReferenceAlgorithm } from './types';
 
@@ -139,7 +140,7 @@ export function validatePatient(patient: PatientInfo): ValidationErrors {
   const errors: ValidationErrors = {};
   if (patient.name.trim().length < 2) errors['patient.name'] = 'patientNameRequired';
   if (patient.age.trim() !== '') {
-    const age = Number(patient.age);
+    const age = parseMeasurement(patient.age);
     if (!Number.isFinite(age) || age < 0 || age > 130) errors['patient.age'] = 'patientAgeInvalid';
   }
   if (!DATE_PATTERN.test(patient.studyDate) || Number.isNaN(Date.parse(patient.studyDate))) {
@@ -153,7 +154,7 @@ export function validateReport(report: EchoReport): ValidationErrors {
   const errors = validatePatient(report.patient);
   for (const finding of report.findings) {
     if (finding.value.trim() === '') continue;
-    const parsed = Number(finding.value);
+    const parsed = parseMeasurement(finding.value);
     if (!Number.isFinite(parsed)) errors[`finding.${finding.fieldId}`] = 'notANumber';
   }
   return errors;

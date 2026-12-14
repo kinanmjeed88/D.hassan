@@ -74,6 +74,7 @@ describe('validatePatient', () => {
   });
 
   it('bounds the age and allows it to be blank', () => {
+    expect(validatePatient({ ...valid, age: '٥٤' })).toEqual({});
     expect(validatePatient({ ...valid, age: '' })).toEqual({});
     expect(validatePatient({ ...valid, age: '200' })['patient.age']).toBe('patientAgeInvalid');
     expect(validatePatient({ ...valid, age: '-1' })['patient.age']).toBe('patientAgeInvalid');

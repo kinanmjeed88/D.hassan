@@ -19,7 +19,7 @@ export interface PlatformAdapter {
   readonly kind: 'browser' | 'android' | 'desktop';
 
   /** Saves a generated report (Word/PNG) and reports where it landed. */
-  saveExport(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult>;
+  saveExport(fileName: string, bytes: Uint8Array, mimeType: string, doctorName?: string): Promise<SaveResult>;
 
   /** Opens the document/file picker and returns the picked file (or null). */
   pickFile(accept: string): Promise<SavedFile | null>;

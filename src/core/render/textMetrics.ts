@@ -191,3 +191,7 @@ export function wrapToWidth(text: string, maxWidth: number, sizePx: number): str
 export function countLines(text: string, maxWidth: number, sizePx: number): number {
   return wrapToWidth(text, maxWidth, sizePx).length;
 }
+
+export function startsArabic(text: string): boolean {
+  return isArabicText(text.match(/\p{L}/u)?.[0] ?? '');
+}

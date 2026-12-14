@@ -81,6 +81,7 @@ function Field({
     <div className={`form-field${width === 'narrow' ? ' is-narrow' : ''}${error ? ' has-error' : ''}`}>
       <label htmlFor={id}>{label}</label>
       <input
+        dir="auto"
         id={id}
         type={type}
         value={value}

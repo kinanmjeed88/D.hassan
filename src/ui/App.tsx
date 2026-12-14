@@ -139,10 +139,10 @@ export function App(): JSX.Element {
 
   const handleOpen = useCallback(
     (id: string) => {
-      actions.openReport(id);
+      if (id !== reportId) actions.openReport(id);
       setView('editor');
     },
-    [actions],
+    [actions, reportId],
   );
 
   const handleBack = useCallback(() => {
@@ -190,6 +190,7 @@ export function App(): JSX.Element {
           <SearchIcon />
           <input
             type="search"
+            dir="auto"
             value={state.query}
             placeholder={t('searchPlaceholder', language)}
             aria-label={t('search', language)}
@@ -212,6 +213,11 @@ export function App(): JSX.Element {
           >
             {t('settings', language)}
           </button>
+          {report && view !== 'editor' && (
+            <button type="button" className="nav-button" onClick={() => setView('editor')}>
+              {language === 'ar' ? 'متابعة التقرير' : 'Resume report'}
+            </button>
+          )}
           <button type="button" className="button primary" onClick={handleNew}>
             {t('newReport', language)}
           </button>
@@ -348,6 +354,7 @@ export function App(): JSX.Element {
                         </span>
                       </div>
                       <textarea
+                        dir="auto"
                         className="textarea"
                         rows={7}
                         value={report.reportText}
@@ -368,6 +375,7 @@ export function App(): JSX.Element {
                         </span>
                       </div>
                       <textarea
+                        dir="auto"
                         className="textarea"
                         rows={3}
                         value={report.conclusion}

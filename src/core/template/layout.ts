@@ -1,5 +1,6 @@
 import { DEFAULT_CLINIC_PROFILE, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
-import { formatValue } from '@/core/panel';
+import { startsArabic } from '@/core/render/textMetrics';
+import { valueWithUnit } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import type { FieldDefinition } from '@/core/types';
 import { fieldById } from '@/data/fields';
@@ -392,7 +393,6 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
 
   const labelSize = ptToPx(PATIENT_GRID.labelSizePt);
   const valueSize = ptToPx(PATIENT_GRID.valueSizePt);
-  const pad = PATIENT_GRID.valuePadding;
 
   blocks.push(
     label(PATIENT_GRID.ageLabel, labelSize),
@@ -402,29 +402,11 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
   );
 
   // Age + date sit inside the narrow left table, name + referrer in the wide one.
-  // Every value is written against the cell's *right* edge: the sheet is an
-  // Arabic document, so a reader starts the entry at the right and grows left,
-  // exactly like the labels beside it.
   blocks.push(
-    valueBlock(report.patient.age, leftBox.x + leftBox.width - pad, baselineFor(top, rowDivider), valueSize),
-    valueBlock(
-      formatIsoDate(report.patient.studyDate),
-      leftBox.x + leftBox.width - pad,
-      baselineFor(rowDivider, bottom),
-      valueSize,
-    ),
-    valueBlock(
-      report.patient.name,
-      rightBox.x + rightBox.width - pad,
-      baselineFor(top, rowDivider),
-      valueSize,
-    ),
-    valueBlock(
-      report.patient.referredBy,
-      rightBox.x + rightBox.width - pad,
-      baselineFor(rowDivider, bottom),
-      valueSize,
-    ),
+    valueBlock(report.patient.age, leftBox, baselineFor(top, rowDivider), valueSize),
+    valueBlock(formatIsoDate(report.patient.studyDate), leftBox, baselineFor(rowDivider, bottom), valueSize),
+    valueBlock(report.patient.name, rightBox, baselineFor(top, rowDivider), valueSize),
+    valueBlock(report.patient.referredBy, rightBox, baselineFor(rowDivider, bottom), valueSize),
   );
 
   return blocks;
@@ -458,16 +440,23 @@ function label(
 }
 
 /** Cell value, anchored to the cell's right edge (right-to-left entry). */
-function valueBlock(text: string, right: number, baseline: number, size: number): TextBlock {
+function valueBlock(
+  text: string,
+  box: { x: number; width: number },
+  baseline: number,
+  size: number,
+): TextBlock {
+  const rtl = startsArabic(text);
+  const pad = PATIENT_GRID.valuePadding;
   return {
     kind: 'text',
-    x: right,
+    x: rtl ? box.x + box.width - pad : box.x + pad,
     y: baseline,
     text,
     size,
     font: SERIF_STACK,
-    align: 'right',
-    rtl: isArabic(text),
+    align: rtl ? 'right' : 'left',
+    rtl,
   };
 }
 
@@ -580,31 +569,19 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
       // placeholder. The empty cell is what the clinician writes into by hand.
       if (raw.trim() === '') return;
 
-      const printed = `${formatValue(field, raw)} ${field.unit}`;
+      const printed = valueWithUnit(field, raw);
       const room = valueRight - valueLeft;
-      if (estimateTextWidth(printed, valueSize) <= room) {
-        blocks.push({
-          kind: 'text',
-          x: valueRight,
-          y: baseline,
-          text: printed,
-          size: valueSize,
-          font: SERIF_STACK,
-          align: 'right',
-        });
-        return;
-      }
-      // A value too long for its cell is shrunk, never clipped or overflowed
-      // into the neighbouring column.
-      const fitted = Math.max(8, Math.floor((valueSize * room) / estimateTextWidth(printed, valueSize)));
+      const width = estimateTextWidth(printed, valueSize);
+      const rtl = startsArabic(raw);
       blocks.push({
         kind: 'text',
-        x: valueRight,
+        x: rtl ? valueRight : valueLeft,
         y: baseline,
         text: printed,
-        size: fitted,
+        size: width <= room ? valueSize : Math.max(8, Math.floor((valueSize * room) / width)),
         font: SERIF_STACK,
-        align: 'right',
+        align: rtl ? 'right' : 'left',
+        rtl,
       });
     });
   });
@@ -640,13 +617,13 @@ function bodyTextBlocks(text: string, box: RectBlock): LayoutBlock[] {
 
   return lines.map((line, index) => ({
     kind: 'text' as const,
-    x: box.x + BODY_INSET_X,
+    x: startsArabic(line) ? box.x + box.width - BODY_INSET_X : box.x + BODY_INSET_X,
     y: box.y + BODY_INSET_Y + index * lineHeight,
     text: line,
     size,
     font: SERIF_STACK,
-    align: 'left' as const,
-    rtl: isArabic(line),
+    align: startsArabic(line) ? ('right' as const) : ('left' as const),
+    rtl: startsArabic(line),
   }));
 }
 /** How many lines of body text fit in a box of the given height. */
