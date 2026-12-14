@@ -1,54 +1,59 @@
-import { AppUpdate, AppUpdateAvailability } from '@capawesome/capacitor-app-update';
+import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { Capacitor } from '@capacitor/core';
 
 const RELEASES_API = 'https://api.github.com/repos/kinanmjeed88/D.hassan/releases/latest';
 
 interface GithubRelease {
   tag_name?: string;
+  assets?: Array<{ name?: string; browser_download_url?: string }>;
 }
 
 export interface AndroidUpdate {
   version: string;
+  downloadUrl: string;
 }
 
-/**
- * Checks Play Core for a real update offered by Google Play.
- * GitHub Releases provides the human-readable version label; it does not host
- * the install payload for this Play-managed in-app update flow.
- */
-export async function checkAndroidUpdate(): Promise<AndroidUpdate | null> {
+/** A GitHub-hosted web bundle update; native Android code is not replaced. */
+export async function checkAndroidUpdate(currentAppVersion: string): Promise<AndroidUpdate | null> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null;
-  const info = await AppUpdate.getAppUpdateInfo();
-  if (info.updateAvailability !== AppUpdateAvailability.UPDATE_AVAILABLE) return null;
 
-  const response = await fetch(RELEASES_API.replace('/latest', '?per_page=100'), {
-    headers: { Accept: 'application/vnd.github+json' },
-    cache: 'no-store',
-  });
+  // Must be signalled promptly so the updater can keep this bundle or roll it back.
+  await CapacitorUpdater.notifyAppReady();
+  const [current, response] = await Promise.all([
+    CapacitorUpdater.current(),
+    fetch(RELEASES_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    }),
+  ]);
   if (!response.ok) throw new Error(`release-check-failed:${response.status}`);
-  const releases = (await response.json()) as GithubRelease[];
-  const buildCode = info.availableVersionCode;
-  const matchingRelease = buildCode
-    ? releases.find((release) => release.tag_name?.split('+')[1] === buildCode)
-    : undefined;
-  const version = matchingRelease?.tag_name?.replace(/^v/, '').split('+')[0];
-  return { version: version ?? `build ${buildCode ?? 'available'}` };
+
+  const release = (await response.json()) as GithubRelease;
+  const version = release.tag_name?.replace(/^v/, '');
+  const bundle = release.assets?.find((asset) => asset.name === 'echo-web-update.zip');
+  const downloadUrl = bundle?.browser_download_url;
+  const installedVersion =
+    current.bundle.version && current.bundle.version !== 'builtin'
+      ? current.bundle.version
+      : currentAppVersion;
+
+  if (!version || !downloadUrl || compareVersions(version, installedVersion) <= 0) return null;
+  return { version, downloadUrl };
 }
 
-/** Starts Google's native Play in-app update flow; no external APK installer is launched. */
-export async function installAndroidUpdate(): Promise<void> {
-  const info = await AppUpdate.getAppUpdateInfo();
-  if (info.updateAvailability !== AppUpdateAvailability.UPDATE_AVAILABLE) {
-    throw new Error('update-no-longer-available');
+/** Downloads the release bundle from GitHub, installs it and reloads the web view in-app. */
+export async function installAndroidUpdate(update: AndroidUpdate): Promise<void> {
+  const bundle = await CapacitorUpdater.download({ url: update.downloadUrl, version: update.version });
+  await CapacitorUpdater.set({ id: bundle.id });
+}
+
+function compareVersions(left: string, right: string): number {
+  const parse = (value: string): number[] => value.split(/[.+-]/).map((part) => Number(part) || 0);
+  const a = parse(left);
+  const b = parse(right);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference;
   }
-  if (info.immediateUpdateAllowed) {
-    await AppUpdate.performImmediateUpdate();
-    return;
-  }
-  if (info.flexibleUpdateAllowed) {
-    await AppUpdate.startFlexibleUpdate();
-    await AppUpdate.completeFlexibleUpdate();
-    return;
-  }
-  throw new Error('play-in-app-update-not-allowed');
+  return 0;
 }

@@ -6,7 +6,7 @@ import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
-import { useStudio } from '@/ui/hooks/useStudio';
+import { APP_VERSION, useStudio } from '@/ui/hooks/useStudio';
 import { ArchiveView } from '@/ui/components/ArchiveView';
 import { EditableSheet, type BoxHeights } from '@/ui/components/EditableSheet';
 import { SheetPreview } from '@/ui/components/SheetPreview';
@@ -43,7 +43,7 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     let active = true;
-    void checkAndroidUpdate()
+    void checkAndroidUpdate(APP_VERSION)
       .then((update) => {
         if (active) setAvailableUpdate(update);
       })
@@ -487,7 +487,7 @@ export function App(): JSX.Element {
                 onClick={() => {
                   setInstallingUpdate(true);
                   setUpdateError(false);
-                  void installAndroidUpdate()
+                  void installAndroidUpdate(availableUpdate)
                     .catch(() => setUpdateError(true))
                     .finally(() => setInstallingUpdate(false));
                 }}

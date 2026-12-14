@@ -55,7 +55,9 @@ jobs:
           npm test
 
       - name: Build web application
-        run: npm run build
+        run: |
+          npm run build
+          (cd dist && zip -qr ../echo-web-update.zip .)
 
       - name: Generate Android assets
         run: |
@@ -112,10 +114,11 @@ jobs:
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK"
           test -s "$AAB"
+          test -s "echo-web-update.zip"
           TAG="v${{ steps.version.outputs.version }}+${{ steps.version.outputs.build_number }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json
           git commit -m "chore(release): $TAG"
           git push origin HEAD:${GITHUB_REF_NAME}
-          gh release create "$TAG" "$APK" "$AAB" --title "Echo Report $TAG" --notes "Android release $TAG (build ${{ steps.version.outputs.build_number }}). The signed AAB can be uploaded to Google Play to enable Play in-app updates."
+          gh release create "$TAG" "$APK" "$AAB" echo-web-update.zip --title "Echo Report $TAG" --notes "Android release $TAG (build ${{ steps.version.outputs.build_number }}). The web bundle is applied in-app from this GitHub Release; the APK/AAB update native Android code."
