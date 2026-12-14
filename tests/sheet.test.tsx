@@ -295,3 +295,27 @@ it('zooms between fit and 4x around two fingers without claiming ordinary touche
   expect(frame.style.width).toBe('100%');
   expect(parent.scrollLeft).toBe(0);
 });
+it('fits an overflowing Arabic name after blur without altering the input value', () => {
+  const report = createEmptyReport();
+  report.patient.name = 'حيدر حسن فاهم كرار';
+  mount({ report });
+  const field = screen.getByLabelText('Patient name') as HTMLInputElement;
+  Object.defineProperties(field, { clientWidth: { value: 140 }, scrollWidth: { value: 175 } });
+  field.style.padding = '4px';
+  const nativeStyle = window.getComputedStyle.bind(window);
+  const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el) => {
+    const style = nativeStyle(el);
+    if (el === field) style.fontSize = '16px';
+    return style;
+  });
+  try {
+    field.focus();
+    field.blur();
+    expect(parseFloat(field.style.fontSize)).toBeLessThan(16);
+    expect(field.value).toBe(report.patient.name);
+    field.focus();
+    expect(field.style.fontSize).toBe('');
+  } finally {
+    spy.mockRestore();
+  }
+});

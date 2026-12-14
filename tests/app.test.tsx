@@ -175,6 +175,24 @@ describe('App', () => {
     expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
+  it('preserves four Arabic name parts across composition, blur and mode changes', async () => {
+    render(<App />);
+    await screen.findByText('No reports yet');
+    await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
+    const name = await screen.findByLabelText('Patient name');
+    const full = 'حيدر حسن فاهم كرار';
+    await userEvent.type(name, 'حيدر حسن فاهم ');
+    fireEvent.compositionStart(name);
+    fireEvent.input(name, { target: { value: full }, isComposing: true });
+    fireEvent.compositionEnd(name, { data: 'كرار' });
+    await userEvent.click(screen.getByLabelText('Age'));
+    expect(name).toHaveValue(full);
+    expect(name).toHaveAttribute('autocorrect', 'off');
+    await switchMode('Form only');
+    expect(document.getElementById('patient-name')).toHaveValue(full);
+    await switchMode('Fill on page');
+    expect(screen.getByLabelText('Patient name')).toHaveValue(full);
+  });
   it('deletes the selected Arabic ending including marks and keeps the change after switching modes', async () => {
     render(<App />);
     await screen.findByText('No reports yet');

@@ -103,8 +103,9 @@ export function useStudio(options: UseStudioOptions): Studio {
 
   const [reports, setReports] = useState<readonly EchoReport[]>([]);
   const [settings, setSettings] = useState<AppSettings>(normaliseSettings(null));
-  const [activeReport, setActiveReport] = useState<EchoReport | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [{ report: activeReport, dirty }, setDraft] = useState<{ report: EchoReport | null; dirty: boolean }>(
+    { report: null, dirty: false },
+  );
   const [query, setQuery] = useState('');
   const [selectedPatientKey, setSelectedPatientKey] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -164,8 +165,7 @@ export function useStudio(options: UseStudioOptions): Studio {
     const filterId =
       settings.rememberLastFilter && settings.lastFilterId ? settings.lastFilterId : base.filterId;
     const seeded = withFilterFindings(base, filterId as ReferenceAlgorithm);
-    setActiveReport(seeded);
-    setDirty(true);
+    setDraft({ report: seeded, dirty: true });
   }, [now, settings.clinic.doctorName, settings.lastFilterId, settings.rememberLastFilter]);
 
   const openReport = useCallback(
@@ -174,20 +174,20 @@ export function useStudio(options: UseStudioOptions): Studio {
       if (!found) return;
       // A stale record loaded from disk is normalised through the same parser the
       // repository uses, so the editor always receives a complete report.
-      setActiveReport(parseReport(found) ?? withFilterFindings(createEmptyReport(now()), found.filterId));
-      setDirty(false);
+      setDraft({
+        report: parseReport(found) ?? withFilterFindings(createEmptyReport(now()), found.filterId),
+        dirty: false,
+      });
     },
     [now, reports],
   );
 
   const closeReport = useCallback(() => {
-    setActiveReport(null);
-    setDirty(false);
+    setDraft({ report: null, dirty: false });
   }, []);
 
   const patchReport = useCallback((updater: (report: EchoReport) => EchoReport) => {
-    setActiveReport((current) => (current ? updater(current) : current));
-    setDirty(true);
+    setDraft((current) => (current.report ? { report: updater(current.report), dirty: true } : current));
   }, []);
 
   const persist = useCallback(
@@ -210,8 +210,8 @@ export function useStudio(options: UseStudioOptions): Studio {
     setBusy(true);
     try {
       const saved = await persist(activeReport);
-      setActiveReport(saved);
-      setDirty(false);
+      // A save only acknowledges the exact immutable draft it started with.
+      setDraft((current) => (current.report === activeReport ? { report: saved, dirty: false } : current));
       notify('success', 'saved');
     } catch (error) {
       notify('error', `save-failed: ${message(error)}`);
@@ -225,7 +225,7 @@ export function useStudio(options: UseStudioOptions): Studio {
       try {
         await reportRepository.deleteReport(id);
         setReports((current) => current.filter((report) => report.id !== id));
-        setActiveReport((current) => (current?.id === id ? null : current));
+        setDraft((current) => (current.report?.id === id ? { report: null, dirty: false } : current));
         notify('success', 'deleted');
       } catch (error) {
         notify('error', `delete-failed: ${message(error)}`);
@@ -245,16 +245,17 @@ export function useStudio(options: UseStudioOptions): Studio {
         createdAt: timestamp,
         updatedAt: timestamp,
       };
-      setActiveReport(copy);
-      setDirty(true);
+      setDraft({ report: copy, dirty: true });
     },
     [now, reports],
   );
 
-  const setFilter = useCallback((filterId: ReferenceAlgorithm) => {
-    setActiveReport((current) => (current ? withFilterFindings(current, filterId) : current));
-    setDirty(true);
-  }, []);
+  const setFilter = useCallback(
+    (filterId: ReferenceAlgorithm) => {
+      patchReport((current) => withFilterFindings(current, filterId));
+    },
+    [patchReport],
+  );
 
   const updateSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
@@ -275,7 +276,7 @@ export function useStudio(options: UseStudioOptions): Studio {
   // -------------------------------------------------------------------- exports
   const ensureSaved = useCallback(
     async (report: EchoReport): Promise<EchoReport> => {
-      if (activeReport && activeReport.id === report.id && dirty) {
+      if (activeReport === report && dirty) {
         return persist(report);
       }
       return report;
@@ -298,7 +299,8 @@ export function useStudio(options: UseStudioOptions): Studio {
           'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           settings.clinic.doctorName,
         );
-        if (settings.autoSaveOnExport && saved !== report) setDirty(false);
+        if (settings.autoSaveOnExport && saved !== report)
+          setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
         notify('success', `exportSuccess ${result.location}/${fileName}`);
       } catch (error) {
         notify('error', `exportFailed: ${message(error)}`);

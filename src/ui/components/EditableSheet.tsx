@@ -1,3 +1,4 @@
+import { usePatientName } from '@/ui/hooks/usePatientName';
 import { useSheetZoom } from '@/ui/hooks/useSheetZoom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EchoReport } from '@/core/report';
@@ -145,6 +146,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     onNarrativeChange,
   } = props;
 
+  const nameProps = usePatientName(report.patient.name);
   const frameRef = useRef<HTMLDivElement>(null);
   useSheetZoom(frameRef, report.id);
   // Scale the whole authoring surface, not individual controls. The wrapper
@@ -282,6 +284,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
             <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
               <input
                 className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
+                {...(cell.key === 'patient.name' ? nameProps : {})}
                 value={value}
                 aria-label={cell.label}
                 style={cell.key === 'patient.age' ? { textAlign: 'right' } : undefined}
