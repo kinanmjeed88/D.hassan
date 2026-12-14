@@ -1,16 +1,22 @@
-import { CLINIC_PROFILE } from '@/core/clinic';
+import { DEFAULT_CLINIC_PROFILE, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
 import { formatValue } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import type { FieldDefinition } from '@/core/types';
 import { fieldById } from '@/data/fields';
-import { estimateTextWidth, lineHeightFor, wrapToWidth } from '@/core/render/textMetrics';
+import {
+  estimateTextWidth,
+  isArabicText as isArabic,
+  lineHeightFor,
+  wrapToWidth,
+} from '@/core/render/textMetrics';
 import type { TextSpec } from './geometry';
 import {
   ARABIC_STACK,
   BOX_BORDER_WEIGHT,
   BOX_GAP,
-  PAGE_TAIL,
+  FOOTER,
   HEADER,
+  HEADER_LOGO,
   HEADER_RULE,
   INK,
   NARRATIVE_BOXES,
@@ -19,9 +25,14 @@ import {
   RULE_THIN,
   SECTION_HEADINGS,
   SERIF_STACK,
-  TEMPLATE_HEIGHT,
   TEMPLATE_WIDTH,
+  fitBoxesToPage,
+  pageHeight,
   ptToPx,
+  signatureBaseline,
+  signatureRule,
+  stampBox,
+  STAMP_LABEL,
 } from './geometry';
 
 /**
@@ -74,7 +85,23 @@ export interface LineBlock {
   readonly width: number;
 }
 
-export type LayoutBlock = TextBlock | RectBlock | LineBlock;
+/**
+ * Raster image (the optional clinic logo). `block` is the box the image is
+ * drawn into, already fitted to the image's aspect ratio, so painters only need
+ * `drawImage(source, x, y, width, height)`.
+ */
+export interface ImageBlock {
+  readonly kind: 'image';
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly source: ClinicLogo;
+  /** Text alternative for accessibility tooling and screen readers. */
+  readonly alt: string;
+}
+
+export type LayoutBlock = TextBlock | RectBlock | LineBlock | ImageBlock;
 
 export interface TemplateLayout {
   readonly width: number;
@@ -91,6 +118,11 @@ export interface TemplateLayoutOptions {
    * template's own heights, which is the "as designed" page.
    */
   readonly boxHeights?: { readonly report?: number; readonly conclusion?: number };
+  /**
+   * Doctor / clinic identity block. Omitted → the signed template's wording,
+   * which keeps every existing caller (and saved page) byte-identical.
+   */
+  readonly clinic?: ClinicProfile;
 }
 
 /** Value shown inside the parameter table for fields the filter does not cover. */
@@ -98,8 +130,9 @@ const BLANK = '';
 
 export function templateLayout(report: EchoReport, options: TemplateLayoutOptions = {}): TemplateLayout {
   const blocks: LayoutBlock[] = [];
+  const clinic = options.clinic ?? DEFAULT_CLINIC_PROFILE;
 
-  blocks.push(...headerBlocks());
+  blocks.push(...headerBlocks(clinic));
   blocks.push(...patientGridBlocks(report));
 
   // Full-width rule under the header.
@@ -118,7 +151,14 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   blocks.push(...parameterTableBlocks(report));
 
   // ------------------------------------------------------------------ report
-  const reportHeight = options.boxHeights?.report ?? NARRATIVE_BOXES.report.height;
+  // The sheet is one A4 page: the requested box heights are fitted inside it
+  // (see `fitBoxesToPage`), so nothing can ever print onto a second page.
+  const requested = {
+    report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
+    conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
+  };
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const reportHeight = fitted.report;
   blocks.push(headingBlock(SECTION_HEADINGS.report));
   // Rect bounds are the *outer* edge of the border, so a 3 px rule covers the
   // reference sheet's 3 px band exactly (stroke is painted inside these bounds).
@@ -137,7 +177,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   // -------------------------------------------------------------- conclusion
   const reportBottom = reportBox.y + reportBox.height;
   const conclusionY = reportBottom + BOX_GAP;
-  const conclusionHeight = options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height;
+  const conclusionHeight = fitted.conclusion;
 
   blocks.push({ ...headingBlock(SECTION_HEADINGS.conclusion), y: sectionBaseline(conclusionY) });
   const conclusionBox: RectBlock = {
@@ -153,15 +193,98 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   blocks.push(...bodyTextBlocks(report.conclusion, conclusionBox));
 
   const contentBottom = conclusionBox.y + conclusionBox.height;
-  const height = Math.max(TEMPLATE_HEIGHT, contentBottom + PAGE_TAIL);
+  blocks.push(...footerBlocks(clinic));
 
   return {
     width: TEMPLATE_WIDTH,
-    height,
+    // A4, always. `pageHeight` documents the same guarantee for callers that
+    // only know the box heights.
+    height: pageHeight(fitted),
     blocks,
     contentBottom,
     boxes: { report: reportBox, conclusion: conclusionBox },
   };
+}
+
+// ------------------------------------------------------------------ footer
+/**
+ * Signature band at the foot of the page: the doctor's name above a signature
+ * rule, and an empty framed box for the clinic stamp on the right.
+ *
+ * The name comes from the same clinic profile as the header, so renaming the
+ * doctor in Settings updates both ends of the sheet. The stamp box is drawn
+ * empty on purpose — it is where the physical stamp goes. Everything is kept
+ * inside the print-safe margin so nothing is clipped when the page is printed.
+ */
+function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
+  const blocks: LayoutBlock[] = [];
+  const { ruleWeight, nameSizePt, stampLabelSizePt } = FOOTER;
+
+  const rule = signatureRule();
+  blocks.push({
+    kind: 'line',
+    x1: rule.x1,
+    y1: rule.y,
+    x2: rule.x2,
+    y2: rule.y,
+    color: INK,
+    width: ruleWeight,
+  });
+
+  const frame = stampBox();
+  const frameBlock: RectBlock = {
+    kind: 'rect',
+    x: frame.x,
+    y: frame.y,
+    width: frame.width,
+    height: frame.height,
+    stroke: INK,
+    lineWidth: FOOTER.stamp.weight,
+  };
+  blocks.push(frameBlock);
+
+  const stampLabelSize = ptToPx(stampLabelSizePt);
+  blocks.push({
+    kind: 'text',
+    x: frameBlock.x + frameBlock.width / 2,
+    y: frameBlock.y + frameBlock.height - 12,
+    text: STAMP_LABEL,
+    size: stampLabelSize,
+    font: SERIF_STACK,
+    align: 'center',
+    fitWidth: estimateTextWidth(STAMP_LABEL, stampLabelSize),
+    rtl: true,
+  });
+
+  // The name sits above the signature rule, right-aligned like every other
+  // entry on the sheet.
+  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
+  if (signature !== '') {
+    blocks.push({
+      kind: 'text',
+      x: rule.x2,
+      y: signatureBaseline(),
+      text: signature,
+      size: ptToPx(nameSizePt),
+      font: isArabic(signature) ? ARABIC_STACK : SERIF_STACK,
+      align: 'right',
+      rtl: isArabic(signature),
+    });
+  }
+
+  return blocks;
+}
+
+/**
+ * Which box a pair of requested heights is stretched.
+ *
+ * Enlarging one box means shrinking the other (the page is A4), so the largest
+ * deviation from the design wins: that is the box the clinician just dragged.
+ */
+export function fitPriority(requested: { report: number; conclusion: number }): 'report' | 'conclusion' {
+  const reportDelta = Math.abs(requested.report - NARRATIVE_BOXES.report.height);
+  const conclusionDelta = Math.abs(requested.conclusion - NARRATIVE_BOXES.conclusion.height);
+  return reportDelta >= conclusionDelta ? 'report' : 'conclusion';
 }
 
 /** Baseline of the "Report"/"Conclusion" heading that sits above a box at `boxY`. */
@@ -171,17 +294,24 @@ function sectionBaseline(boxY: number): number {
 }
 
 // ------------------------------------------------------------------ header
-function headerBlocks(): LayoutBlock[] {
+/**
+ * The identity block plus the optional logo.
+ *
+ * The logo is fitted inside `HEADER_LOGO` (aspect ratio preserved, never
+ * upscaled beyond its intrinsic size) and sits above the first text line, so it
+ * can be added without moving any of the measured baselines.
+ */
+function headerBlocks(clinic: ClinicProfile): LayoutBlock[] {
   const centre = TEMPLATE_WIDTH / 2;
   const entries = [
-    { line: HEADER.doctorLabel, text: CLINIC_PROFILE.doctorTitleAr },
-    { line: HEADER.doctorName, text: CLINIC_PROFILE.doctorAr },
-    { line: HEADER.specialty, text: CLINIC_PROFILE.specialtyAr },
-    { line: HEADER.boardLine, text: CLINIC_PROFILE.boardLine },
-    { line: HEADER.reportTitle, text: CLINIC_PROFILE.reportTitleEn },
+    { line: HEADER.doctorLabel, text: clinic.doctorTitle },
+    { line: HEADER.doctorName, text: clinic.doctorName },
+    { line: HEADER.specialty, text: clinic.specialty },
+    { line: HEADER.boardLine, text: clinic.boardLine },
+    { line: HEADER.reportTitle, text: clinic.reportTitle },
   ] as const satisfies readonly { line: TextSpec; text: string }[];
 
-  return entries.map(({ line, text }) => ({
+  const blocks: LayoutBlock[] = entries.map(({ line, text }) => ({
     kind: 'text' as const,
     x: centre,
     y: line.baseline,
@@ -193,6 +323,37 @@ function headerBlocks(): LayoutBlock[] {
     rtl: line.arabic,
     fitWidth: line.targetWidth,
   }));
+
+  const logo = clinic.logo;
+  if (logo) {
+    const box = fitLogo(logo);
+    blocks.unshift({
+      kind: 'image',
+      ...box,
+      source: logo,
+      alt: clinic.doctorName,
+    });
+  }
+
+  return blocks;
+}
+
+/** Aspect-preserving fit of a logo inside the reserved header band. */
+function fitLogo(logo: ClinicLogo): { x: number; y: number; width: number; height: number } {
+  const { centerX, top, bottom, maxWidth, maxHeight, minHeight } = HEADER_LOGO;
+  // Never upscale: a 48 px icon stays a 48 px icon instead of turning blurry.
+  const ratio = Math.min(1, maxWidth / logo.width, maxHeight / logo.height);
+  const width = Math.max(1, Math.round(logo.width * ratio));
+  // An extremely wide banner is allowed to grow taller than its ratio would
+  // dictate so it stays legible, but never past the band.
+  const height = Math.min(maxHeight, Math.max(minHeight, Math.round(logo.height * ratio)));
+  // Bottom-anchored, so the picture never collides with the text block below.
+  return {
+    x: Math.round(centerX - width / 2),
+    y: Math.max(top, bottom - height),
+    width,
+    height,
+  };
 }
 
 // ------------------------------------------------------------ patient grid
@@ -241,16 +402,29 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
   );
 
   // Age + date sit inside the narrow left table, name + referrer in the wide one.
+  // Every value is written against the cell's *right* edge: the sheet is an
+  // Arabic document, so a reader starts the entry at the right and grows left,
+  // exactly like the labels beside it.
   blocks.push(
-    valueBlock(report.patient.age, leftBox.x + pad, baselineFor(top, rowDivider), valueSize),
+    valueBlock(report.patient.age, leftBox.x + leftBox.width - pad, baselineFor(top, rowDivider), valueSize),
     valueBlock(
       formatIsoDate(report.patient.studyDate),
-      leftBox.x + pad,
+      leftBox.x + leftBox.width - pad,
       baselineFor(rowDivider, bottom),
       valueSize,
     ),
-    valueBlock(report.patient.name, rightBox.x + pad, baselineFor(top, rowDivider), valueSize),
-    valueBlock(report.patient.referredBy, rightBox.x + pad, baselineFor(rowDivider, bottom), valueSize),
+    valueBlock(
+      report.patient.name,
+      rightBox.x + rightBox.width - pad,
+      baselineFor(top, rowDivider),
+      valueSize,
+    ),
+    valueBlock(
+      report.patient.referredBy,
+      rightBox.x + rightBox.width - pad,
+      baselineFor(rowDivider, bottom),
+      valueSize,
+    ),
   );
 
   return blocks;
@@ -283,16 +457,17 @@ function label(
   };
 }
 
-function valueBlock(text: string, x: number, baseline: number, size: number): TextBlock {
+/** Cell value, anchored to the cell's right edge (right-to-left entry). */
+function valueBlock(text: string, right: number, baseline: number, size: number): TextBlock {
   return {
     kind: 'text',
-    x,
+    x: right,
     y: baseline,
     text,
     size,
     font: SERIF_STACK,
-    align: 'left',
-    rtl: /[\u0600-\u06FF]/.test(text),
+    align: 'right',
+    rtl: isArabic(text),
   };
 }
 
@@ -371,6 +546,7 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
   }
 
   const labelSize = ptToPx(PARAMETER_TABLE.labelSizePt);
+  const valueSize = ptToPx(PARAMETER_TABLE.valueSizePt);
   const pad = PARAMETER_TABLE.labelPadding;
 
   PARAMETER_SLOTS.forEach((slots, rowIndex) => {
@@ -379,15 +555,14 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
     const baseline = baselineFor(rowTop, rowBottom);
 
     slots.forEach((fieldId, columnIndex) => {
-      const cellIndex = columnIndex * 2; // columns: label, value, label, value, unit
-      const labelX = columns[cellIndex]! + pad;
-      const valueStart = columns[cellIndex + 1]! + PARAMETER_TABLE.valueRule.startOffset;
-      const valueEnd = valueStart + PARAMETER_TABLE.valueRule.width;
-      const ruleY = rowTop + PARAMETER_TABLE.valueRule.baselineOffsetFromRowTop;
-
       if (fieldId === null) return;
       const field = fieldById(fieldId);
       if (!field) return;
+
+      const cellIndex = columnIndex * 2; // columns: label, value, label, value
+      const labelX = columns[cellIndex]! + pad;
+      const valueRight = columns[cellIndex + 2]! - pad;
+      const valueLeft = columns[cellIndex + 1]! + pad;
 
       blocks.push({
         kind: 'text',
@@ -401,82 +576,36 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
       });
 
       const raw = values.get(fieldId) ?? BLANK;
-      const printed =
-        raw === '' ? '' : `${formatValue(field, raw)}${field.id === 'pasp' ? '' : ` ${field.unit}`}`;
+      // An unmeasured parameter stays blank: no ruled "write-on" line and no
+      // placeholder. The empty cell is what the clinician writes into by hand.
+      if (raw.trim() === '') return;
 
-      if (printed === '') {
-        // Blank sheet: the template prints a ruled line to write on.
-        blocks.push({
-          kind: 'line',
-          x1: valueStart,
-          y1: ruleY,
-          x2: valueEnd,
-          y2: ruleY,
-          color: INK,
-          width: RULE_THIN,
-        });
-        // A measured unit (PASP's mmHg) sits right-aligned at the end of the
-        // write-on rule, exactly where the template prints it.
-        const unit = PARAMETER_TABLE.units[fieldId] as string | undefined;
-        if (unit) {
-          blocks.push({
-            kind: 'text',
-            x: valueEnd,
-            y: baseline,
-            text: unit,
-            size: labelSize,
-            font: SERIF_STACK,
-            align: 'right',
-          });
-        }
-        return;
-      }
-
-      const printedWidth = estimateTextWidth(printed, ptToPx(13));
-      if (printedWidth <= valueEnd - valueStart) {
+      const printed = `${formatValue(field, raw)} ${field.unit}`;
+      const room = valueRight - valueLeft;
+      if (estimateTextWidth(printed, valueSize) <= room) {
         blocks.push({
           kind: 'text',
-          x: valueStart,
+          x: valueRight,
           y: baseline,
           text: printed,
-          size: ptToPx(13),
+          size: valueSize,
           font: SERIF_STACK,
-          align: 'left',
+          align: 'right',
         });
-        const unit = PARAMETER_TABLE.units[fieldId] as string | undefined;
-        if (unit) {
-          blocks.push({
-            kind: 'text',
-            x: valueEnd,
-            y: baseline,
-            text: unit,
-            size: labelSize,
-            font: SERIF_STACK,
-            align: 'right',
-          });
-        }
-      } else {
-        // Value longer than its cell: keep the rule and print the value above it
-        // so nothing is clipped.
-        blocks.push({
-          kind: 'line',
-          x1: valueStart,
-          y1: ruleY,
-          x2: valueEnd,
-          y2: ruleY,
-          color: INK,
-          width: RULE_THIN,
-        });
-        blocks.push({
-          kind: 'text',
-          x: valueStart,
-          y: baseline - 4,
-          text: printed,
-          size: ptToPx(11),
-          font: SERIF_STACK,
-          align: 'left',
-        });
+        return;
       }
+      // A value too long for its cell is shrunk, never clipped or overflowed
+      // into the neighbouring column.
+      const fitted = Math.max(8, Math.floor((valueSize * room) / estimateTextWidth(printed, valueSize)));
+      blocks.push({
+        kind: 'text',
+        x: valueRight,
+        y: baseline,
+        text: printed,
+        size: fitted,
+        font: SERIF_STACK,
+        align: 'right',
+      });
     });
   });
 
@@ -517,7 +646,7 @@ function bodyTextBlocks(text: string, box: RectBlock): LayoutBlock[] {
     size,
     font: SERIF_STACK,
     align: 'left' as const,
-    rtl: /[\u0600-\u06FF]/.test(line),
+    rtl: isArabic(line),
   }));
 }
 /** How many lines of body text fit in a box of the given height. */

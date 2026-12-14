@@ -57,9 +57,39 @@
   --font-ui: 'Inter', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --font-ar: 'Segoe UI', 'Noto Naskh Arabic', 'Traditional Arabic', Tahoma, sans-serif;
   --font-doc: 'Times New Roman', Times, 'Liberation Serif', serif;
+  /*
+   * Document face that also covers Arabic. The printed sheet is Times New Roman
+   * for Latin and Naskh for Arabic; the editable overlay must offer the same
+   * fallbacks, otherwise Android has no glyph for Arabic and shows tofu.
+   */
+  --font-doc-ar:
+    'Times New Roman', Times, 'Liberation Serif', 'Noto Naskh Arabic', 'Traditional Arabic', 'Amiri',
+    'Segoe UI', Tahoma, serif;
 
   --topbar-h: 66px;
   --actions-h: 61px;
+
+  /*
+   * Device insets (notch, status bar, gesture bar).
+   *
+   * The Android 15 / iOS 15+ shells draw edge-to-edge, so the web view starts at
+   * the very top of the screen. `env()` is 0 on desktop and on devices without a
+   * cutout, and the `0px` fallback keeps older browsers working.
+   */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  /*
+   * The top bar is sticky and must never slide *under* the status bar. When the
+   * device reports an inset (`viewport-fit=cover` + Android 15 / notched phone)
+   * the bar's own padding already provides the gap; the scroll margin keeps the
+   * content clear in the same way for browsers that scroll to an anchor.
+   */
+  scroll-padding-top: calc(var(--topbar-h) + var(--safe-top));
+  /** Total height of the sticky top bar, including the status-bar inset. */
+  --shell-top: calc(var(--topbar-h) + var(--safe-top));
+  --shell-actions: calc(var(--actions-h) + var(--safe-top));
 }
 
 * {
@@ -71,6 +101,11 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+html {
+  /* Prevents the rubber-band scroll from revealing the area under the status bar. */
+  overscroll-behavior-y: none;
 }
 
 body {
@@ -131,8 +166,10 @@ textarea {
   grid-template-columns: auto minmax(180px, 1fr) auto;
   align-items: center;
   gap: 18px;
-  height: var(--topbar-h);
-  padding: 0 22px;
+  height: var(--shell-top);
+  /* The padding is where the status bar sits: brand and buttons never overlap
+     the clock, the notifications or the notch. */
+  padding: var(--safe-top) calc(22px + var(--safe-right)) 0 calc(22px + var(--safe-left));
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: saturate(160%) blur(14px);
   border-bottom: 1px solid var(--ink-100);
@@ -387,7 +424,8 @@ textarea {
   width: 100%;
   max-width: 1640px;
   margin: 0 auto;
-  padding: 22px;
+  /* Landscape cutouts sit on the sides; the gesture bar sits at the bottom. */
+  padding: 22px calc(22px + var(--safe-right)) calc(22px + var(--safe-bottom)) calc(22px + var(--safe-left));
 }
 
 /* ============================================================= archive */
@@ -407,7 +445,7 @@ textarea {
   border: 1px solid var(--ink-100);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
-  max-height: calc(100vh - var(--topbar-h) - 64px);
+  max-height: calc(100dvh - var(--shell-top) - 64px - var(--safe-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -634,13 +672,13 @@ textarea {
  */
 .action-bar {
   position: sticky;
-  top: var(--topbar-h);
+  top: var(--shell-top);
   z-index: 25;
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: var(--actions-h);
-  padding: 10px 12px;
+  padding: 10px calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: saturate(160%) blur(12px);
   border: 1px solid var(--ink-100);
@@ -710,6 +748,30 @@ textarea {
   align-items: start;
 }
 
+/*
+ * Presentation modes.
+ *  - `mode-preview`: the printed page alone, centred, at the width of the
+ *    column it shares with the page frame (nothing else is rendered).
+ *  - `mode-sheet`: the editable page alone.
+ *  - `mode-form`: the labelled form beside the read-only page.
+ */
+.editor-grid.mode-preview,
+.editor-grid.mode-sheet {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.editor-grid.mode-preview .editor-page,
+.editor-grid.mode-sheet .editor-page {
+  width: 100%;
+  max-width: 900px;
+  min-width: 0;
+}
+
+.editor-grid.mode-preview .sheet {
+  cursor: default;
+}
+
 .editor-form {
   display: flex;
   flex-direction: column;
@@ -719,7 +781,7 @@ textarea {
 
 .editor-preview {
   position: sticky;
-  top: calc(var(--topbar-h) + var(--actions-h) + 14px);
+  top: calc(var(--shell-actions) + 14px);
   min-width: 0;
 }
 
@@ -761,6 +823,20 @@ textarea {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 13px;
+  /*
+   * The entry order of the printed sheet: every value is typed from the right.
+   * The rule follows the interface direction, so in the English UI the form is
+   * then filled from the right exactly as the page is.
+   */
+  direction: rtl;
+}
+
+.patient-form .form-field input {
+  text-align: right;
+}
+
+.patient-form .form-field label {
+  text-align: right;
 }
 
 .form-field {
@@ -1130,28 +1206,9 @@ textarea {
   border: 1px solid var(--ink-100);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
-  max-height: calc(100vh - var(--topbar-h) - var(--actions-h) - 44px);
+  max-height: calc(100vh - var(--shell-actions) - 44px - var(--safe-bottom));
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-.preview-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.preview-toolbar .toolbar-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-400);
 }
 
 .preview-page {
@@ -1172,53 +1229,6 @@ textarea {
   touch-action: pan-y;
 }
 
-.preview-fallback {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 24px;
-  font-family: var(--font-doc);
-  text-align: center;
-}
-
-.preview-summary {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.preview-summary caption {
-  padding-bottom: 7px;
-  text-align: start;
-  font-size: 10.5px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
-.preview-summary th,
-.preview-summary td {
-  padding: 7px 9px;
-  border: 1px solid var(--ink-100);
-  text-align: start;
-}
-
-.preview-summary th {
-  width: 58%;
-  font-weight: 650;
-  background: var(--ink-50);
-}
-
-.preview-summary .is-abnormal td {
-  font-weight: 750;
-  color: var(--danger-600);
-}
-
-.preview-summary tfoot td {
-  color: var(--ink-400);
-}
-
 /* ============================================================ settings */
 .settings-panel {
   display: grid;
@@ -1236,6 +1246,62 @@ textarea {
   border: 1px solid var(--ink-100);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+.clinic-group {
+  grid-column: 1 / -1;
+}
+
+.clinic-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.clinic-fields input {
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+}
+
+.clinic-logo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 4px;
+  flex-wrap: wrap;
+}
+
+.clinic-logo-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 72px;
+  padding: 6px;
+  border: 1px dashed var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--ink-50);
+}
+
+.clinic-logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.clinic-logo-pick {
+  cursor: pointer;
+  text-align: center;
+}
+
+.clinic-logo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .settings-group h2 {
@@ -1318,8 +1384,8 @@ textarea {
 /* ============================================================== toast */
 .toast {
   position: fixed;
-  inset-inline-end: 22px;
-  bottom: 22px;
+  inset-inline-end: calc(22px + var(--safe-right));
+  bottom: calc(22px + var(--safe-bottom));
   z-index: 60;
   max-width: min(480px, calc(100vw - 44px));
   padding: 13px 17px;
@@ -1377,7 +1443,7 @@ textarea {
     grid-template-columns: 1fr;
     gap: 10px;
     height: auto;
-    padding: 12px 16px;
+    padding: calc(var(--safe-top) + 12px) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
   }
 
   .searchbar {
@@ -1419,8 +1485,7 @@ textarea {
   .topbar,
   .action-bar,
   .editor-form,
-  .toast,
-  .preview-toolbar {
+  .toast {
     display: none !important;
   }
 
@@ -1432,8 +1497,7 @@ textarea {
     display: block;
   }
 
-  .preview {
-    padding: 0;
+  .sheet {
     border: none;
     box-shadow: none;
     max-height: none;
@@ -1457,7 +1521,17 @@ textarea {
   overflow: hidden;
   direction: ltr;
   touch-action: pan-y;
-  user-select: none;
+  /*
+   * Text selection must stay possible: the editable cells are real inputs on
+   * top of the canvas, and `user-select: none` made Android place the caret at
+   * the wrong offset (and sometimes refuse the tap altogether).
+   */
+  user-select: text;
+}
+
+/* The sheet is always exactly one A4 page — the ratio comes from the template. */
+.sheet[data-page-size='a4'] {
+  aspect-ratio: 210 / 297;
 }
 
 .sheet.is-resizing {
@@ -1479,6 +1553,14 @@ textarea {
   height: 100%;
 }
 
+/*
+ * One editable cell.
+ *
+ * `--cell-font` carries the *painted* size (template px × the current display
+ * scale) and `--cell-align` the entry side, so the typed glyphs land exactly
+ * where the printed ones would. The cell is bottom-aligned to the printed
+ * baseline with a 1.12 line box, which keeps the caret on that baseline.
+ */
 .sheet-cell {
   position: absolute;
   margin: 0;
@@ -1487,16 +1569,33 @@ textarea {
   border-radius: 3px;
   background: transparent;
   color: #111111;
-  font-family: var(--font-doc);
-  line-height: 1;
+  /* Arabic-capable document face: a Latin-only stack renders tofu for Arabic. */
+  font-family: var(--font-doc-ar);
+  font-size: var(--cell-font, 14px);
+  line-height: 1.12;
+  /*
+   * No `direction` here on purpose: the cells carry `dir="auto"`, and an
+   * author-level `direction` would override that hint, forcing Arabic entries
+   * to lay out left-to-right. Alignment still follows the printed cell.
+   */
+  text-align: var(--cell-align, left);
   outline: none;
   transition:
     background 0.12s ease,
     box-shadow 0.12s ease;
 }
 
-.sheet-cell.align-right {
-  text-align: right;
+/* Patient cells are single-line fields: centre them on their row. */
+.sheet-cell[data-kind='patient'] {
+  display: flex;
+  align-items: center;
+}
+
+.sheet-cell[data-kind='parameter'] {
+  display: flex;
+  align-items: flex-end;
+  height: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .sheet-cell:hover {
@@ -1508,27 +1607,31 @@ textarea {
   box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.55);
 }
 
-.sheet-cell.is-parameter {
-  font-variant-numeric: tabular-nums;
-}
-
 .sheet-cell[type='date'] {
   font-family: var(--font-ui);
-  font-size: 0.82em !important;
+  font-size: calc(var(--cell-font, 14px) * 0.82) !important;
   padding: 0 4px;
 }
 
+/*
+ * Narrative boxes.
+ *
+ * The textarea is the only renderer of its text while editing (the canvas
+ * leaves the two bodies blank), so what the clinician types is what is seen.
+ * `overflow: auto` replaces the old `hidden`: a long report is never invisible.
+ */
 .sheet-text {
-  padding: 10px 12px;
+  padding: 9px 14px;
   resize: none;
-  overflow: hidden;
-  line-height: 1.5;
-  font-size: clamp(8px, 1.35vw, 15px);
-  text-align: start;
-}
-
-.sheet-text:focus {
   overflow: auto;
+  overscroll-behavior: contain;
+  line-height: 1.5;
+  font-size: clamp(9px, 1.5vw, 16px);
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* Neutral default; `dir="auto"` on the element decides per content. */
+  unicode-bidi: plaintext;
 }
 
 .sheet-text::placeholder {

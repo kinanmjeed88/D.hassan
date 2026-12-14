@@ -13,6 +13,8 @@
  * metrics — the widths below are what the eye sees in the reference.
  */
 
+import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
+
 export const TEMPLATE_WIDTH = 1387;
 export const TEMPLATE_HEIGHT = 1962;
 /** CSS px per millimetre at the template's native scale (A4 width 210 mm). */
@@ -47,32 +49,78 @@ export interface TextSpec {
   readonly arabic: boolean;
 }
 
-/** Centred header block. Ink bands measured on the reference sheet. */
+/**
+ * Centred header block. Ink bands measured on the reference sheet.
+ *
+ * The strings below are only the *defaults* of the identity block (the painter
+ * and the Word writer read `ClinicProfile`, which the clinician edits in
+ * Settings); the targets stay here because they describe the paper.
+ */
 export const HEADER = {
-  doctorLabel: { text: 'الدكتور', baseline: 101, baseSizePt: 12, targetWidth: 55, arabic: true },
-  doctorName: { text: 'حسن علي عجيل', baseline: 157, baseSizePt: 20, targetWidth: 214, arabic: true },
+  doctorLabel: {
+    text: DEFAULT_CLINIC_PROFILE.doctorTitle,
+    baseline: 101,
+    baseSizePt: 12,
+    targetWidth: 55,
+    arabic: true,
+  },
+  doctorName: {
+    text: DEFAULT_CLINIC_PROFILE.doctorName,
+    baseline: 157,
+    baseSizePt: 20,
+    targetWidth: 214,
+    arabic: true,
+  },
   specialty: {
-    text: 'اختصاص دقيق بأمراض القلب وقسطرة الشرايين',
+    text: DEFAULT_CLINIC_PROFILE.specialty,
     baseline: 196,
     baseSizePt: 13,
     targetWidth: 415,
     arabic: true,
   },
   boardLine: {
-    text: 'F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.',
+    text: DEFAULT_CLINIC_PROFILE.boardLine,
     baseline: 237,
     baseSizePt: 12,
     targetWidth: 411,
     arabic: false,
   },
   reportTitle: {
-    text: 'Echocardiography Report',
+    text: DEFAULT_CLINIC_PROFILE.reportTitle,
     baseline: 287,
     baseSizePt: 17,
     targetWidth: 361,
     arabic: false,
   },
 } as const satisfies Record<string, TextSpec>;
+
+/**
+ * Space reserved for an optional logo / icon in the header.
+ *
+ * The logo is centred on the header's axis and printed *above* the identity
+ * lines, inside the blank band that runs from the top margin (`top`) to just
+ * above the "الدكتور" line. The type sizes are unaffected — the picture occupies
+ * the empty strip the sheet already has.
+ *
+ * The band currently has no spare height (the identity block starts at y = 66
+ * on the measured reference), so `maxHeight` is the band's own height: a logo
+ * is scaled down to fit instead of pushing the text down.
+ */
+export const HEADER_LOGO = {
+  centerX: TEMPLATE_WIDTH / 2,
+  /** Top of the band a logo may occupy. */
+  top: 10,
+  /**
+   * Bottom of the band. The "الدكتور" ascenders reach ≈ y82, so the band stops
+   * below them: the picture can never touch the type, and the identity block
+   * keeps the exact position measured on the reference sheet.
+   */
+  bottom: 76,
+  maxWidth: 300,
+  maxHeight: 66,
+  /** Shortest edge a logo may be squeezed into (keeps a wide banner legible). */
+  minHeight: 18,
+} as const;
 
 /**
  * Patient grid: two value tables with the labels between / right of them.
@@ -112,6 +160,8 @@ export const PARAMETER_TABLE = {
   rows: [574, 630, 686, 742, 801] as const,
   borderWeight: 1,
   labelSizePt: 11.5,
+  /** Type size of a captured value; the cell shrinks it if it would overflow. */
+  valueSizePt: 13,
   labelPadding: 14,
   /** Print order of the sheet: [left column, right column] per row. */
   layout: [
@@ -120,14 +170,6 @@ export const PARAMETER_TABLE = {
     ['lvesd', 'pasp'],
     ['ivsd', null],
   ] as const,
-  /**
-   * Rule printed inside a value cell while it is still empty. The reference
-   * sheet draws a fixed 121 px line starting 14 px into the cell, not a
-   * full-width rule.
-   */
-  valueRule: { startOffset: 14, width: 121, baselineOffsetFromRowTop: 32 },
-  /** Unit printed after the rule of the PASP cell (keyed by field id). */
-  units: { pasp: 'mmHg' } as Record<string, string>,
 } as const;
 
 /** Section headings. Widths measured so the type matches the reference. */
@@ -162,10 +204,121 @@ export const HEADING_TO_BOX_GAP = {
  */
 export const BOX_BORDER_WEIGHT = 3;
 
+/** Shortest box the drag handle (or a clamp) may produce. */
+const RESIZE_MIN = 80;
+
+/**
+ * Bottom signature band: the doctor's name and a stamp box.
+ *
+ * The band lives inside the A4 page (the sheet is *always* one A4 sheet), in the
+ * blank strip that the reference sheet keeps under the conclusion box.
+ */
+export const FOOTER = {
+  /** Top of the band: below the template's own conclusion box, in the tail. */
+  top: NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height,
+  /** Bottom of the band: the page's bottom margin. */
+  bottom: TEMPLATE_HEIGHT,
+  /** Rule separating the band from the report body. */
+  ruleWeight: RULE_THIN,
+  /** Stamp frame, right-aligned like the rest of the sheet. */
+  stamp: { right: 1298, width: 236, height: 92, weight: RULE_THIN },
+  nameSizePt: 12,
+  stampLabelSizePt: 10.5,
+  /**
+   * Inner margin above the band and below it.
+   *
+   * It is also the print-safe margin: A4 printing clips a few millimetres on
+   * every border, so nothing here is allowed closer to the paper's edge.
+   */
+  padding: 28,
+} as const;
+
+/**
+ * The signature line the doctor signs on.
+ *
+ * Drawn across the free part of the band (left of the stamp) so the name has a
+ * real line to sit above, exactly like the hand-signed sheet.
+ */
+export function signatureRule(): { x1: number; y: number; x2: number } {
+  const frame = stampBox();
+  return {
+    x1: NARRATIVE_BOXES.report.x,
+    x2: frame.x - FOOTER_SIGNATURE_GAP,
+    y: FOOTER.bottom - FOOTER.padding,
+  };
+}
+
+/**
+ * The stamp frame's rectangle in author px.
+ *
+ * Computed rather than written out so canvas, overlay and Word cannot drift
+ * apart; it is anchored to the page's bottom margin, which keeps the band
+ * visually balanced under the conclusion box.
+ */
+export function stampBox(): { x: number; y: number; width: number; height: number } {
+  const { stamp, padding } = FOOTER;
+  return {
+    x: stamp.right - stamp.width,
+    // Both the frame and the signature line are anchored to the safe margin, so
+    // the band reads as one row rather than two floating elements.
+    y: FOOTER.bottom - padding - stamp.height,
+    width: stamp.width,
+    height: stamp.height,
+  };
+}
+
+/**
+ * Baseline of the doctor's name: sitting just above the signature line, the way
+ * a printed signature block is laid out.
+ */
+export function signatureBaseline(): number {
+  const rule = signatureRule();
+  return rule.y - Math.round(ptToPx(FOOTER.nameSizePt) * 0.95);
+}
+
+/** Label printed inside the (otherwise empty) stamp frame. */
+export const STAMP_LABEL = 'الختم';
+
+/** Gap between the signature line and the stamp frame. */
+export const FOOTER_SIGNATURE_GAP = 24;
+
+/**
+ * Vertical distance between the report box bottom and the conclusion box top.
+ * Fixed: the sheet never changes size, only the split between the boxes does.
+ */
+export const BOX_GAP =
+  NARRATIVE_BOXES.conclusion.y - (NARRATIVE_BOXES.report.y + NARRATIVE_BOXES.report.height);
+
+/** Blank paper kept below the conclusion box (bottom margin of the sheet). */
+export const PAGE_TAIL = TEMPLATE_HEIGHT - (NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height);
+
+/**
+ * Lowest y the conclusion box may reach: the top of the signature band.
+ *
+ * The page is A4 and nothing may print below this line, so the two boxes always
+ * share this fixed amount of paper.
+ */
+export const CONTENT_BOTTOM = FOOTER.top;
+
+/**
+ * Total height the two narrative boxes may occupy together.
+ *
+ * The default split (553 + 206) already fills it to the pixel, so enlarging one
+ * box always shrinks the other — the page never grows.
+ */
+export const BOX_CAPACITY = CONTENT_BOTTOM - BOX_GAP - NARRATIVE_BOXES.report.y;
+
+/** Tallest the report box can get when the conclusion is at its minimum. */
+export const MAX_REPORT_HEIGHT = Math.max(RESIZE_MIN, BOX_CAPACITY - RESIZE_MIN);
+
+/**
+ * Height available to the report box when the conclusion keeps its design
+ * height — the ceiling for the drag handle and the keyboard nudge.
+ */
 /** Interaction constants for the drag-to-resize handles. */
 export const RESIZE = {
-  minHeight: 80,
-  maxHeight: 4000,
+  minHeight: RESIZE_MIN,
+  maxHeight: MAX_REPORT_HEIGHT,
   /** Pointer travel (px, author space) before a drag starts. */
   activationDistance: 2,
   /** Height of the grab area rendered over each box's bottom edge. */
@@ -176,17 +329,51 @@ export const RESIZE = {
   pageStep: 60,
 } as const;
 
-/** Vertical distance between the report box bottom and the conclusion box top. */
-export const BOX_GAP =
-  NARRATIVE_BOXES.conclusion.y - (NARRATIVE_BOXES.report.y + NARRATIVE_BOXES.report.height);
+/**
+ * Clamps a pair of box heights so both boxes always fit inside the A4 sheet.
+ *
+ * The report box absorbs the difference: growing the conclusion shrinks the
+ * report and vice-versa, so the page is A4 no matter what the clinician drags —
+ * and the printed page can never spill onto a second sheet.
+ */
+export function fitBoxesToPage(
+  boxes: { report: number; conclusion: number },
+  /** The box the clinician is editing: it keeps its height, the other yields. */
+  priority: 'report' | 'conclusion' = 'report',
+): { report: number; conclusion: number } {
+  const primaryKey = priority === 'conclusion' ? 'conclusion' : 'report';
+  const secondaryKey = primaryKey === 'report' ? 'conclusion' : 'report';
 
-/** Blank paper kept below the conclusion box (bottom margin of the sheet). */
-export const PAGE_TAIL = TEMPLATE_HEIGHT - (NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height);
+  const primary = clampBoxHeight(
+    boxes[primaryKey],
+    RESIZE_MIN,
+    Math.max(RESIZE_MIN, BOX_CAPACITY - RESIZE_MIN),
+  );
+  const secondary = clampBoxHeight(
+    boxes[secondaryKey],
+    RESIZE_MIN,
+    Math.max(RESIZE_MIN, BOX_CAPACITY - primary),
+  );
 
-/** Total page height for the given box heights (grows when boxes grow). */
-export function pageHeight(boxes: { report: number; conclusion: number }): number {
-  const bottom = NARRATIVE_BOXES.report.y + boxes.report + BOX_GAP + boxes.conclusion;
-  return Math.max(TEMPLATE_HEIGHT, Math.round(bottom + PAGE_TAIL));
+  return primaryKey === 'report'
+    ? { report: primary, conclusion: secondary }
+    : { report: secondary, conclusion: primary };
+}
+
+/** Rounds and bounds a single box height; shared by both boxes. */
+export function clampBoxHeight(
+  height: number,
+  min: number = RESIZE_MIN,
+  max: number = MAX_REPORT_HEIGHT,
+): number {
+  if (Number.isNaN(height)) return min;
+  if (!Number.isFinite(height)) return height > 0 ? max : min;
+  return Math.min(max, Math.max(min, Math.round(height)));
+}
+
+/** The page is A4 — always, whatever the box heights are. */
+export function pageHeight(_boxes?: { report: number; conclusion: number }): number {
+  return TEMPLATE_HEIGHT;
 }
 
 export function pxToMm(px: number): number {

@@ -5,11 +5,19 @@ import type { ReferenceAlgorithm } from './types';
 export const SCHEMA_VERSION = 2;
 
 /**
- * How the report is filled in.
- *  - `sheet`  : type directly onto the printed template (default).
- *  - `form`   : the classic form with labelled inputs, unchanged output.
+ * How the report is presented in the editor.
+ *  - `preview` : the printed page as an image, nothing else (default).
+ *  - `sheet`   : type directly onto the printed page, with the fill-in tools.
+ *  - `form`    : the labelled form workspace, page shown read-only beside it.
  */
-export type EditorMode = 'sheet' | 'form';
+export type EditorMode = 'preview' | 'sheet' | 'form';
+
+/** Modes accepted from untrusted input; anything else becomes `preview`. */
+const EDITOR_MODES: readonly EditorMode[] = ['preview', 'sheet', 'form'];
+
+export function isEditorMode(value: unknown): value is EditorMode {
+  return typeof value === 'string' && (EDITOR_MODES as readonly string[]).includes(value);
+}
 
 export interface PatientInfo {
   name: string;
@@ -80,7 +88,7 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
   return {
     id: newReportId(),
     schemaVersion: SCHEMA_VERSION,
-    mode: 'sheet',
+    mode: 'preview',
     boxHeights: null,
     patient: emptyPatient(now),
     filterId: DEFAULT_FILTER_ID,
@@ -185,7 +193,9 @@ export function parseReport(input: unknown): EchoReport | null {
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
-    mode: record['mode'] === 'form' ? 'form' : 'sheet',
+    // Reports saved before the image-first editor have no `mode`; they open in
+    // the default presentation and nothing about their content changes.
+    mode: isEditorMode(record['mode']) ? record['mode'] : 'preview',
     boxHeights: parseBoxHeights(record['boxHeights']),
     patient: {
       name: asString(patient['name']),

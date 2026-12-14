@@ -1,15 +1,16 @@
 import { fieldById } from '@/data/fields';
 import {
+  BOX_CAPACITY,
   BOX_GAP,
+  fitBoxesToPage,
   NARRATIVE_BOXES,
-  PAGE_TAIL,
   PARAMETER_TABLE,
   PATIENT_GRID,
+  pageHeight,
   ptToPx,
   RESIZE,
-  TEMPLATE_HEIGHT,
 } from './geometry';
-import { PARAMETER_SLOTS } from './layout';
+import { fitPriority, PARAMETER_SLOTS } from './layout';
 import type { Box } from './geometry';
 
 /**
@@ -28,6 +29,10 @@ export interface CellHotspot {
   readonly kind: 'patient' | 'parameter';
   /** Region in template author space. */
   readonly box: Box;
+  /**
+   * Edge the entry starts from. Every cell of the sheet is filled from the
+   * right (the document is Arabic), including numeric measurements.
+   */
   readonly align: 'left' | 'right';
   readonly fontSizePx: number;
   readonly label: string;
@@ -42,6 +47,8 @@ export interface ResizeHandle {
   /** Grab strip centred on the box's bottom border. */
   readonly box: Box;
   readonly minHeight: number;
+  /** Largest height the box may take while the page stays A4. */
+  readonly maxHeight: number;
   /** Height currently chosen for the box. */
   readonly height: number;
 }
@@ -49,6 +56,7 @@ export interface ResizeHandle {
 export interface TemplateHotspots {
   readonly cells: readonly CellHotspot[];
   readonly handles: readonly ResizeHandle[];
+  /** Always the A4 sheet height: the page never grows. */
   readonly pageHeight: number;
   readonly boxes: {
     readonly report: Box;
@@ -60,7 +68,14 @@ export interface HotspotOptions {
   readonly boxHeights?: { readonly report?: number; readonly conclusion?: number };
 }
 
-const CELL_PADDING = 12;
+/**
+ * Horizontal inset of a value cell's text box.
+ *
+ * The painter right-aligns a value `labelPadding` (14 px) from the cell's far
+ * edge; the overlay uses the same inset so the typed glyphs land exactly where
+ * the printed ones would, and the caret sits on the printed baseline.
+ */
+export const CELL_PADDING = PARAMETER_TABLE.labelPadding;
 
 export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots {
   const { top, rowDivider, bottom, leftBox, rightBox } = PATIENT_GRID;
@@ -71,7 +86,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.age',
       kind: 'patient',
       box: { x: leftBox.x, y: top, width: leftBox.width, height: halfHeight },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Age',
     },
@@ -79,7 +94,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.studyDate',
       kind: 'patient',
       box: { x: leftBox.x, y: rowDivider, width: leftBox.width, height: bottom - rowDivider },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Study date',
     },
@@ -87,7 +102,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.name',
       kind: 'patient',
       box: { x: rightBox.x, y: top, width: rightBox.width, height: halfHeight },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Patient name',
     },
@@ -95,7 +110,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.referredBy',
       kind: 'patient',
       box: { x: rightBox.x, y: rowDivider, width: rightBox.width, height: bottom - rowDivider },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Referring physician',
     },
@@ -118,7 +133,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
         key: `field.${fieldId}`,
         kind: 'parameter',
         box: { x: start, y: rowTop + 2, width: end - start, height: rowBottom - rowTop - 4 },
-        align: 'left',
+        align: 'right',
         fontSizePx: ptToPx(13),
         // Screen-reader name; the printed label is already on the sheet.
         label: printedLabel(fieldId),
@@ -127,21 +142,23 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
     });
   });
 
-  const reportHeight = Math.max(
-    RESIZE.minHeight,
-    options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
-  );
-  const conclusionHeight = Math.max(
-    RESIZE.minHeight,
-    options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
-  );
+  // Same fitting rule as the painter and the Word writer: both boxes share the
+  // fixed A4 body, so the overlay can never drift away from the printed page.
+  // The box the clinician stretched keeps its height; the other one yields.
+  const requested = {
+    report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
+    conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
+  };
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const reportHeight = fitted.report;
+  const conclusionHeight = fitted.conclusion;
 
   const reportBox: Box = { ...NARRATIVE_BOXES.report, height: reportHeight };
   // The conclusion keeps its 64 px gap below the report box, as on the sheet.
   const conclusionY = reportBox.y + reportHeight + BOX_GAP;
   const conclusionBox: Box = { ...NARRATIVE_BOXES.conclusion, y: conclusionY, height: conclusionHeight };
 
-  const handledStrip = (box: Box, key: ResizableBoxKey, height: number): ResizeHandle => ({
+  const handledStrip = (box: Box, key: ResizableBoxKey, height: number, maxHeight: number): ResizeHandle => ({
     key,
     box: {
       x: box.x,
@@ -150,18 +167,22 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       height: RESIZE.handleHeight,
     },
     minHeight: RESIZE.minHeight,
+    maxHeight,
     height,
   });
 
-  const pageBottom = conclusionBox.y + conclusionBox.height;
+  // What each box may grow to without pushing the other one past the sheet's
+  // signature band: both share the page's fixed narrative capacity.
+  const reportCeiling = Math.max(RESIZE.minHeight, BOX_CAPACITY - RESIZE.minHeight);
+  const conclusionCeiling = Math.max(RESIZE.minHeight, BOX_CAPACITY - RESIZE.minHeight);
 
   return {
     cells,
     handles: [
-      handledStrip(reportBox, 'report', reportHeight),
-      handledStrip(conclusionBox, 'conclusion', conclusionHeight),
+      handledStrip(reportBox, 'report', reportHeight, reportCeiling),
+      handledStrip(conclusionBox, 'conclusion', conclusionHeight, conclusionCeiling),
     ],
-    pageHeight: Math.max(TEMPLATE_HEIGHT, Math.round(pageBottom + PAGE_TAIL)),
+    pageHeight: pageHeight(fitted),
     boxes: { report: reportBox, conclusion: conclusionBox },
   };
 }
@@ -218,8 +239,26 @@ export function screenDeltaToAuthor(deltaPx: number, displayWidth: number): numb
  * Dragging stays pixel-accurate on purpose: snapping to a grid would make the
  * box jump away from the pointer. The keyboard path adds `RESIZE.step` itself.
  */
-export function clampBoxHeight(height: number, min = RESIZE.minHeight, max = RESIZE.maxHeight): number {
+export function clampBoxHeight(
+  height: number,
+  min: number = RESIZE.minHeight,
+  max: number = RESIZE.maxHeight,
+): number {
   if (Number.isNaN(height)) return min;
   if (!Number.isFinite(height)) return height > 0 ? max : min;
   return Math.min(max, Math.max(min, Math.round(height)));
+}
+
+/**
+ * Applies a requested height to one box and re-fits the pair inside the A4
+ * sheet. The edited box keeps the requested (clamped) height; the other one
+ * yields the space, so the page never grows and no box leaves the sheet.
+ */
+export function resizeBoxes(
+  boxes: { report: number; conclusion: number },
+  key: ResizableBoxKey,
+  height: number,
+): { report: number; conclusion: number } {
+  const next = { ...boxes, [key]: clampBoxHeight(height, RESIZE.minHeight, RESIZE.maxHeight) };
+  return fitBoxesToPage(next, key);
 }

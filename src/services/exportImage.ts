@@ -1,6 +1,9 @@
 import { templateLayout } from '@/core/template/layout';
 import { clampScale, paintTemplate } from '@/core/template/paint';
 import { TEMPLATE_WIDTH } from '@/core/template/geometry';
+import type { PaintImages } from '@/core/template/paint';
+import { clinicImageCache, ensureClinicLogo } from '@/services/clinicImage';
+import type { ClinicProfile } from '@/core/clinic';
 import type { EchoReport } from '@/core/report';
 
 export interface ExportImageOptions {
@@ -9,6 +12,10 @@ export interface ExportImageOptions {
   readonly format?: 'png' | 'jpg';
   readonly quality?: number;
   readonly boxHeights?: { readonly report?: number; readonly conclusion?: number };
+  /** Doctor / clinic identity (§ Settings → Clinic identity). */
+  readonly clinic?: ClinicProfile;
+  /** Decoded logo cache; defaults to the shared DOM-backed cache. */
+  readonly images?: PaintImages;
 }
 
 export interface RenderedImage {
@@ -32,7 +39,13 @@ export async function renderReportImage(
 ): Promise<RenderedImage> {
   const scale = clampScale(options.scale ?? 2);
   const format = options.format ?? 'png';
-  const layout = templateLayout(report, { boxHeights: options.boxHeights });
+  const layout = templateLayout(report, { boxHeights: options.boxHeights, clinic: options.clinic });
+  // The export must contain the logo, so wait for the decode instead of the
+  // preview's best-effort synchronous lookup.
+  if (layout.blocks.some((block) => block.kind === 'image') && options.clinic?.logo) {
+    await ensureClinicLogo(options.clinic.logo);
+  }
+  const images = options.images ?? clinicImageCache();
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(layout.width * scale);
@@ -40,7 +53,7 @@ export async function renderReportImage(
 
   const context = canvas.getContext('2d');
   if (!context) throw new Error('canvas-unavailable');
-  paintTemplate(context as never, layout, { scale });
+  paintTemplate(context as never, layout, { scale, images });
 
   const dataUrl = canvas.toDataURL(format === 'jpg' ? 'image/jpeg' : 'image/png', options.quality ?? 0.96);
   const blob = await dataUrlToBlob(dataUrl);

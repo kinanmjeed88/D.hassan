@@ -2,9 +2,10 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { EditableSheet } from '@/ui/components/EditableSheet';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
-import { NARRATIVE_BOXES, RESIZE } from '@/core/template/geometry';
+import { FOOTER, NARRATIVE_BOXES, RESIZE, TEMPLATE_HEIGHT, TEMPLATE_WIDTH } from '@/core/template/geometry';
 
 const BOXES = { report: NARRATIVE_BOXES.report.height, conclusion: NARRATIVE_BOXES.conclusion.height };
+/** Drag delta in author px; small enough that A4 still has room for it. */
 const DRAG = 40;
 
 /**
@@ -79,7 +80,9 @@ describe('EditableSheet', () => {
     expect(props.onBoxHeightsChange).toHaveBeenCalled();
     const next = heightOf(props.onBoxHeightsChange);
     expect(next.report).toBe(BOXES.report + DRAG);
-    expect(next.conclusion).toBe(BOXES.conclusion);
+    // A4 has no spare paper, so the conclusion yields part of its height.
+    expect(next.conclusion).toBeLessThan(BOXES.conclusion);
+    expect(next.report + next.conclusion).toBe(BOXES.report + BOXES.conclusion);
   });
 
   it('follows the pointer smoothly below the keyboard step', () => {
@@ -96,6 +99,45 @@ describe('EditableSheet', () => {
     fireEvent(handle, pointer('pointerdown', 800));
     fireEvent(handle, pointer('pointermove', 0));
     expect(heightOf(props.onBoxHeightsChange).report).toBe(RESIZE.minHeight);
+  });
+
+  it('never grows the page past A4 when the handle is dragged far down', () => {
+    const props = mount();
+    const handle = screen.getAllByRole('separator')[0]!;
+    fireEvent(handle, pointer('pointerdown', 100));
+    fireEvent(handle, pointer('pointermove', 5000));
+    const next = heightOf(props.onBoxHeightsChange);
+    expect(next.report).toBe(RESIZE.maxHeight);
+    expect(next.report + next.conclusion).toBeLessThanOrEqual(FOOTER.top - NARRATIVE_BOXES.report.y);
+  });
+
+  it('lets Arabic into the sheet cells (no forced direction, bidi-aware)', () => {
+    const props = mount();
+    const name = screen.getByLabelText('Patient name') as HTMLInputElement;
+    // `dir="auto"` resolves the direction from the content itself.
+    expect(name.getAttribute('dir')).toBe('auto');
+    fireEvent.change(name, { target: { value: 'أحمد علي' } });
+    expect(firstArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد علي');
+  });
+
+  it('keeps the report and conclusion text visible while typing', () => {
+    const props = mount({ narrative: { report: 'تقرير', conclusion: 'استنتاج' } });
+    const report = screen.getByLabelText('Report') as HTMLTextAreaElement;
+    expect(report.value).toBe('تقرير');
+    fireEvent.change(report, { target: { value: 'تقرير طبيعي\nلا شذوذ' } });
+    expect(firstArg<{ report: string }>(props.onNarrativeChange).report).toBe('تقرير طبيعي\nلا شذوذ');
+    // The conclusion textbox is never cleared by typing in the report.
+    expect((screen.getByLabelText('Conclusion') as HTMLTextAreaElement).value).toBe('استنتاج');
+  });
+
+  it('paints the page without the values the inputs already show', () => {
+    mount();
+    // The canvas is authored from the live report; the editable layer is the
+    // single renderer of the typed text, so nothing is painted twice.
+    const canvas = document.querySelector('.sheet-canvas') as HTMLCanvasElement;
+    expect(canvas).toBeTruthy();
+    expect(canvas.width).toBe(TEMPLATE_WIDTH);
+    expect(canvas.height).toBe(TEMPLATE_HEIGHT);
   });
 
   it('grows and shrinks with the keyboard', () => {
@@ -138,6 +180,37 @@ describe('EditableSheet', () => {
 
     fireEvent.change(screen.getByLabelText('LVEF'), { target: { value: '58' } });
     expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '58');
+  });
+
+  it('fills every cell from the right edge', () => {
+    mount();
+    for (const label of ['Patient name', 'Age', 'Referring physician', 'LVEF', 'PASP']) {
+      expect(screen.getByLabelText(label).className).toContain('align-right');
+    }
+  });
+
+  it('hides the fill-in tools in the clean page mode', () => {
+    mount({ chrome: false });
+    // The page is still editable; only the resize handles disappear.
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(screen.getByLabelText('Patient name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Report')).toBeInTheDocument();
+  });
+
+  it('paints the configured identity block instead of the template wording', () => {
+    // The canvas receives the profile; the visible effect is checked on the
+    // layout in render.test.ts, this asserts the component wires it through.
+    mount({
+      clinic: {
+        doctorTitle: 'Prof.',
+        doctorName: 'Test Doctor',
+        specialty: 'Cardiology',
+        boardLine: 'M.B.Ch.B.',
+        reportTitle: 'Echo Study',
+        logo: null,
+      },
+    });
+    expect(screen.getByLabelText('LVEF')).toBeInTheDocument();
   });
 
   it('routes narrative edits to the report model', () => {

@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ReportRepository, SettingsRepository, deleteStudioDatabase } from '@/services/database';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
 import { normaliseSettings, DEFAULT_SETTINGS, settingsToRecord } from '@/core/settings';
+import {
+  DEFAULT_CLINIC_PROFILE,
+  CLINIC_TEXT_MAX,
+  clinicLogoDataUrl,
+  normaliseClinicProfile,
+} from '@/core/clinic';
 
 describe('ReportRepository', () => {
   beforeEach(async () => {
@@ -117,6 +123,60 @@ describe('normaliseSettings', () => {
 
   it('round-trips through settingsToRecord', () => {
     const settings = normaliseSettings({ language: 'ar', imageScale: 2 });
+    expect(normaliseSettings(settingsToRecord(settings))).toEqual(settings);
+  });
+});
+
+describe('clinic identity settings', () => {
+  it('defaults to the signed template', () => {
+    expect(normaliseSettings(null).clinic).toEqual(DEFAULT_CLINIC_PROFILE);
+  });
+
+  it("keeps the clinician's edits and trims them", () => {
+    const clinic = normaliseSettings({
+      clinic: { doctorName: '  Dr.  Hassan  Ali  ', specialty: 'Cardiology' },
+    }).clinic;
+    expect(clinic.doctorName).toBe('Dr. Hassan Ali');
+    expect(clinic.specialty).toBe('Cardiology');
+    // Untouched lines keep the printed wording.
+    expect(clinic.boardLine).toBe(DEFAULT_CLINIC_PROFILE.boardLine);
+  });
+
+  it('never prints a blank line', () => {
+    const clinic = normaliseClinicProfile({ doctorName: '   ', reportTitle: '' });
+    expect(clinic.doctorName).toBe(DEFAULT_CLINIC_PROFILE.doctorName);
+    expect(clinic.reportTitle).toBe(DEFAULT_CLINIC_PROFILE.reportTitle);
+  });
+
+  it('caps absurdly long lines', () => {
+    const clinic = normaliseClinicProfile({ specialty: 'x'.repeat(5000) });
+    expect(clinic.specialty).toHaveLength(CLINIC_TEXT_MAX);
+  });
+
+  it('accepts a valid logo and rejects unusable ones', () => {
+    const png = { mimeType: 'image/png', data: 'iVBORw0KGgo=', width: 120, height: 60 };
+    expect(normaliseClinicProfile({ logo: png }).logo).toEqual(png);
+
+    expect(normaliseClinicProfile({ logo: { ...png, mimeType: 'image/gif' } }).logo).toBeNull();
+    expect(normaliseClinicProfile({ logo: { ...png, data: 'not base64!' } }).logo).toBeNull();
+    expect(normaliseClinicProfile({ logo: { ...png, width: 0 } }).logo).toBeNull();
+    expect(normaliseClinicProfile({ logo: { ...png, height: 99_999 } }).logo).toBeNull();
+    expect(normaliseClinicProfile({ logo: null }).logo).toBeNull();
+  });
+
+  it('exposes the logo as a data URL', () => {
+    expect(clinicLogoDataUrl({ mimeType: 'image/jpeg', data: 'AAAA', width: 32, height: 32 })).toBe(
+      'data:image/jpeg;base64,AAAA',
+    );
+  });
+
+  it('survives a settings round-trip including the logo', () => {
+    const settings = normaliseSettings({
+      clinic: {
+        doctorName: 'Dr. Test',
+        logo: { mimeType: 'image/png', data: 'AAAA', width: 64, height: 64 },
+      },
+    });
     expect(normaliseSettings(settingsToRecord(settings))).toEqual(settings);
   });
 });

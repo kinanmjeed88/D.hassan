@@ -13,21 +13,26 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
-import { CLINIC_PROFILE } from '@/core/clinic';
+import { DEFAULT_CLINIC_PROFILE, clinicLogoBytes, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
 import { formatValue } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import { fieldById } from '@/data/fields';
 import {
   BOX_BORDER_WEIGHT,
+  fitBoxesToPage,
+  FOOTER,
+  FOOTER_SIGNATURE_GAP,
   HEADER,
   HEADER_RULE,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
   PATIENT_GRID,
   SECTION_HEADINGS,
+  stampBox,
+  STAMP_LABEL,
   pxToPt,
 } from '@/core/template/geometry';
-import { formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
+import { fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
 import { printedLabel } from '@/core/template/hotspots';
 
 /**
@@ -56,17 +61,28 @@ export interface DocxOptions {
   readonly banner?: Uint8Array | null;
   /** Box heights chosen by the clinician (template px). */
   readonly boxHeights?: { readonly report?: number; readonly conclusion?: number };
+  /** Doctor / clinic identity block; omitted → the signed template's wording. */
+  readonly clinic?: ClinicProfile;
 }
+
+/** Printed size of the logo inside the header band, in Word points. */
+const LOGO_BOX_PX = { width: 300, height: 100 } as const;
 
 /** Builds the `docx` document description for a report. */
 export function buildReportDocx(report: EchoReport, options: DocxOptions = {}): Document {
-  const reportHeight = options.boxHeights?.report ?? NARRATIVE_BOXES.report.height;
-  const conclusionHeight = options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height;
-
+  // The Word page is A4 as well: box heights are fitted to the sheet so the
+  // document can never spill onto a second page.
+  const requested = {
+    report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
+    conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
+  };
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const reportHeight = fitted.report;
+  const conclusionHeight = fitted.conclusion;
   return new Document({
-    creator: `${CLINIC_PROFILE.doctorTitleAr} ${CLINIC_PROFILE.doctorAr}`,
-    title: `${CLINIC_PROFILE.reportTitleEn} — ${report.patient.name}`,
-    description: `${CLINIC_PROFILE.reportTitleEn} ${report.patient.studyDate}`,
+    creator: `${clinicProfile(options).doctorTitle} ${clinicProfile(options).doctorName}`,
+    title: `${clinicProfile(options).reportTitle} — ${report.patient.name}`,
+    description: `${clinicProfile(options).reportTitle} ${report.patient.studyDate}`,
     styles: {
       default: {
         document: {
@@ -100,6 +116,9 @@ export async function packReportDocx(report: EchoReport, options: DocxOptions = 
 
 type Child = Paragraph | Table;
 
+/** Identity block to print: the clinician's profile, or the signed template. */
+const clinicProfile = (options: DocxOptions): ClinicProfile => options.clinic ?? DEFAULT_CLINIC_PROFILE;
+
 function buildBody(
   report: EchoReport,
   options: DocxOptions,
@@ -107,6 +126,7 @@ function buildBody(
   conclusionHeight: number,
 ): Child[] {
   const children: Child[] = [];
+  const clinic = clinicProfile(options);
 
   if (options.banner && options.banner.byteLength > 0) {
     children.push(
@@ -125,7 +145,8 @@ function buildBody(
     );
   }
 
-  children.push(...identityParagraphs());
+  children.push(...logoParagraphs(clinic.logo));
+  children.push(...identityParagraphs(clinic));
   children.push(patientGrid(report));
   children.push(headerRule());
   children.push(heading(SECTION_HEADINGS.parameters.text));
@@ -135,12 +156,156 @@ function buildBody(
   children.push(narrativeBox(report.reportText, reportHeight));
   children.push(heading(SECTION_HEADINGS.conclusion.text));
   children.push(narrativeBox(report.conclusion, conclusionHeight));
+  children.push(...signatureBand(clinic));
 
   return children;
 }
 
+/**
+ * Signature band at the foot of the page: a rule, the doctor's name and an
+ * empty framed box for the stamp.
+ *
+ * The layout mirrors the canvas: the stamp frame is `FOOTER.stamp` wide on the
+ * right, and the name is right-aligned in the space left of it.
+ */
+function signatureBand(clinic: ClinicProfile): Child[] {
+  const { nameSizePt, stampLabelSizePt, ruleWeight } = FOOTER;
+  const frame = stampBox();
+  const nameWidthPx = frame.x - FOOTER_SIGNATURE_GAP - NARRATIVE_BOXES.conclusion.x;
+  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
+  const border = {
+    style: BorderStyle.SINGLE,
+    size: Math.max(2, Math.round((FOOTER.stamp.weight / DPI) * 72 * 2)),
+    color: '111111',
+  };
+
+  return [
+    // Separating rule: a one-row table with only its top border visible keeps
+    // the exact width of the narrative boxes.
+    new Table({
+      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
+      columnWidths: [twips(NARRATIVE_BOXES.conclusion.width)],
+      layout: TableLayoutType.FIXED,
+      rows: [
+        new TableRow({
+          height: { value: twips(Math.max(ruleWeight * 2, 8)), rule: 'exact' },
+          children: [
+            new TableCell({
+              borders: {
+                top: { ...border, size: Math.max(1, Math.round((ruleWeight / DPI) * 72 * 2)) },
+                bottom: TRANSPARENT,
+                left: TRANSPARENT,
+                right: TRANSPARENT,
+              },
+              children: [new Paragraph({ children: [new TextRun({ text: '', size: 2 })] })],
+            }),
+          ],
+        }),
+      ],
+    }),
+
+    new Table({
+      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
+      columnWidths: [twips(nameWidthPx), twips(frame.width)],
+      layout: TableLayoutType.FIXED,
+      borders: {
+        top: TRANSPARENT,
+        bottom: TRANSPARENT,
+        left: TRANSPARENT,
+        right: TRANSPARENT,
+        insideHorizontal: TRANSPARENT,
+        insideVertical: TRANSPARENT,
+      },
+      rows: [
+        new TableRow({
+          height: { value: twips(frame.height), rule: 'atLeast' },
+          children: [
+            // Doctor's name, vertically centred against the stamp box.
+            new TableCell({
+              borders: {
+                top: TRANSPARENT,
+                bottom: TRANSPARENT,
+                left: TRANSPARENT,
+                right: TRANSPARENT,
+              },
+              verticalAlign: VerticalAlign.CENTER,
+              margins: { top: 0, bottom: 0, left: 0, right: 120 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [
+                    new TextRun({
+                      text: signature,
+                      font: FONT,
+                      size: Math.round(nameSizePt * 2),
+                      rightToLeft: /[\u0600-\u06FF]/.test(signature),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            // The stamp frame is intentionally empty: it is stamped by hand.
+            new TableCell({
+              borders: { top: border, bottom: border, left: border, right: border },
+              verticalAlign: VerticalAlign.BOTTOM,
+              margins: { top: 60, bottom: 60, left: 60, right: 60 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [
+                    new TextRun({
+                      text: STAMP_LABEL,
+                      font: FONT,
+                      size: Math.round(stampLabelSizePt * 2),
+                      color: '888888',
+                      rightToLeft: true,
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ];
+}
+
 // ------------------------------------------------------------------ header
-function identityParagraphs(): Paragraph[] {
+/**
+ * Optional logo, centred above the identity block.
+ *
+ * `ImageRun` needs the real pixel size; the transformation keeps the source
+ * aspect ratio inside the band reserved on the printed sheet (300 × 100 px at
+ * 167.6 dpi ≈ 129 × 43 pt) so Word and the canvas agree.
+ */
+function logoParagraphs(logo: ClinicLogo | null): Paragraph[] {
+  if (!logo) return [];
+  const ratio = Math.min(1, LOGO_BOX_PX.width / logo.width, LOGO_BOX_PX.height / logo.height);
+  const width = Math.max(8, Math.round(logo.width * ratio));
+  const height = Math.max(8, Math.round(logo.height * ratio));
+  try {
+    return [
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 40 },
+        children: [
+          new ImageRun({
+            data: clinicLogoBytes(logo),
+            type: logo.mimeType === 'image/png' ? 'png' : 'jpg',
+            transformation: { width, height },
+          }),
+        ],
+      }),
+    ];
+  } catch {
+    // A logo that Word cannot embed must never cost the clinician the report:
+    // the text header is printed instead.
+    return [];
+  }
+}
+
+function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
   const centre = (spec: { text: string; baseSizePt: number; arabic: boolean }, fallbackPt: number) =>
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -157,14 +322,14 @@ function identityParagraphs(): Paragraph[] {
     });
 
   return [
-    centre(HEADER.doctorLabel, 10),
-    centre(HEADER.doctorName, 17),
-    centre(HEADER.specialty, 11),
-    centre(HEADER.boardLine, 10),
+    centre({ ...HEADER.doctorLabel, text: clinic.doctorTitle }, 10),
+    centre({ ...HEADER.doctorName, text: clinic.doctorName }, 17),
+    centre({ ...HEADER.specialty, text: clinic.specialty }, 11),
+    centre({ ...HEADER.boardLine, text: clinic.boardLine }, 10),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 60, after: 120 },
-      children: [new TextRun({ text: HEADER.reportTitle.text, bold: true, font: FONT, size: 34 })],
+      children: [new TextRun({ text: clinic.reportTitle, bold: true, font: FONT, size: 34 })],
     }),
   ];
 }
@@ -203,6 +368,8 @@ function patientGrid(report: EchoReport): Table {
       verticalAlign: VerticalAlign.CENTER,
       children: [
         new Paragraph({
+          // Arabic document: entries start at the right edge of the cell.
+          alignment: AlignmentType.RIGHT,
           children: [
             new TextRun({
               text: text === '' ? ' ' : text,
@@ -296,51 +463,36 @@ function parameterTable(report: EchoReport): Table {
       children: [new Paragraph({ children: [new TextRun({ text, bold: true, font: FONT, size: 22 })] })],
     });
 
-  const unitFor = (fieldId: string): string | undefined =>
-    PARAMETER_TABLE.units[fieldId] as string | undefined;
-
   const valueCell = (cellIndex: number, fieldId: string | null) => {
     const width = columnWidths[cellIndex] ?? columnWidths[1]!;
-    if (fieldId === null) {
-      return new TableCell({
-        width: { size: width, type: WidthType.DXA },
-        borders: rules(PARAMETER_TABLE.borderWeight),
-        children: [new Paragraph({ children: [new TextRun({ text: '', size: 22 })] })],
-      });
-    }
+    const field = fieldId ? fieldById(fieldId) : undefined;
+    const raw = fieldId ? (values.get(fieldId) ?? '') : '';
 
-    const field = fieldById(fieldId);
-    const raw = values.get(fieldId) ?? '';
-    const unit = unitFor(fieldId);
-
-    if (field && raw !== '') {
-      // "58 %", "50 mm" … and "28 mmHg" for PASP: same text as the screen.
-      const printed = unit
-        ? `${formatValue(field, raw)} ${unit}`
-        : `${formatValue(field, raw)} ${field.unit}`;
+    // Blank cell = an unmeasured parameter. Nothing is printed inside it: no
+    // ruled write-on line and no unit placeholder (the printed unit only makes
+    // sense next to a number).
+    if (!field || raw.trim() === '') {
       return new TableCell({
         width: { size: width, type: WidthType.DXA },
         borders: rules(PARAMETER_TABLE.borderWeight),
         margins: { top: 70, bottom: 70, left: 110, right: 70 },
         verticalAlign: VerticalAlign.CENTER,
-        children: [new Paragraph({ children: [new TextRun({ text: printed, font: FONT, size: 24 })] })],
+        children: [new Paragraph({ children: [new TextRun({ text: '', size: 22 })] })],
       });
     }
 
-    // Blank sheet: the ruled write-on line, plus the cell's unit at the far end
-    // (the reference prints "mmHg" there for PASP).
-    const runs: TextRun[] = [new TextRun({ text: '\u00A0', font: FONT, size: 22, underline: {} })];
-    if (unit) runs.push(new TextRun({ text: `\u00A0${unit}`, font: FONT, size: 22 }));
-
+    // "58 %", "50 mm", "28 mmHg": same text as on the sheet, written from the
+    // cell's right edge like every other Arabic-document entry.
+    const printed = `${formatValue(field, raw)} ${field.unit}`;
     return new TableCell({
       width: { size: width, type: WidthType.DXA },
       borders: rules(PARAMETER_TABLE.borderWeight),
-      margins: { top: 70, bottom: 70, left: 110, right: 70 },
+      margins: { top: 70, bottom: 70, left: 110, right: 110 },
       verticalAlign: VerticalAlign.CENTER,
       children: [
         new Paragraph({
-          children: runs,
-          alignment: unit ? AlignmentType.RIGHT : AlignmentType.LEFT,
+          alignment: AlignmentType.RIGHT,
+          children: [new TextRun({ text: printed, font: FONT, size: 24 })],
         }),
       ],
     });

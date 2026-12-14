@@ -16,10 +16,15 @@ import { isRtl, t } from '@/ui/i18n';
 
 type View = 'archive' | 'editor' | 'settings';
 
-/** Nav labels for the two content-entry modes. */
+/** Nav label for each presentation mode of the editor. */
 function modeLabel(mode: EditorMode, language: 'en' | 'ar'): string {
-  return mode === 'sheet' ? t('modeSheet', language) : t('modeForm', language);
+  if (mode === 'sheet') return t('modeSheet', language);
+  if (mode === 'form') return t('modeForm', language);
+  return t('modePreview', language);
 }
+
+/** The three modes in the order they appear in the action bar. */
+const EDITOR_MODES: readonly EditorMode[] = ['preview', 'sheet', 'form'];
 
 const DEFAULT_BOX_HEIGHTS: BoxHeights = {
   report: NARRATIVE_BOXES.report.height,
@@ -35,7 +40,7 @@ export function App(): JSX.Element {
 
   const report = state.activeReport;
   const reportId = report?.id;
-  const mode: EditorMode = report?.mode ?? 'sheet';
+  const mode: EditorMode = report?.mode ?? 'preview';
   const boxHeights: BoxHeights = report?.boxHeights ?? DEFAULT_BOX_HEIGHTS;
 
   useEffect(() => {
@@ -261,115 +266,124 @@ export function App(): JSX.Element {
               onExportWord={() => void actions.exportWord()}
             />
 
-            <div className={`editor-grid${mode === 'sheet' ? ' sheet-mode' : ''}`}>
-              <div className="editor-form">
-                <section className="card">
-                  <h2 className="card-title">{t('patient', language)}</h2>
-                  <PatientForm
-                    patient={report.patient}
-                    language={language}
-                    errors={patientErrors}
-                    onChange={updatePatient}
-                  />
-                </section>
-
-                <section className="card">
-                  <h2 className="card-title">{t('filters', language)}</h2>
-                  <FilterPicker value={report.filterId} language={language} onChange={handleFilterChange} />
-                </section>
-
-                <section className="card">
-                  <div className="card-title-row">
-                    <h2 className="card-title">{t('parameters', language)}</h2>
-                    <span className="muted">
-                      {filled}/{report.findings.length} {language === 'ar' ? 'مكتمل' : 'filled'}
-                      {' · '}
-                      {detailsFilled}/4 {language === 'ar' ? 'بيانات' : 'details'}
-                    </span>
-                  </div>
-                  <ParameterGrid
-                    report={{
-                      ...report,
-                      findings: panel.flatMap((section) =>
-                        section.rows.map((row) => ({
-                          fieldId: row.field.id,
-                          value: row.value,
-                          note: row.note,
-                        })),
-                      ),
-                    }}
-                    fields={panel.flatMap((section) => section.rows.map((row) => row.field))}
-                    language={language}
-                    onChange={updateFindingValue}
-                    onNoteChange={updateFindingNote}
-                  />
-                </section>
-
-                <section className="card">
-                  <div className="card-title-row">
-                    <h2 className="card-title">{t('narrative', language)}</h2>
-                    <span className="muted">
-                      {t('boxHeight', language)}: {boxHeights.report}px
-                    </span>
-                  </div>
-                  <textarea
-                    className="textarea"
-                    rows={7}
-                    value={report.reportText}
-                    placeholder={
-                      language === 'ar'
-                        ? 'وصف النتائج…\nمثال: البطين الأيسر بحجم طبيعي ووظيفة انقباضية طبيعية.'
-                        : 'Findings…\ne.g. Normal LV size and systolic function. No RWMA.'
-                    }
-                    onChange={(event) => updateNarrative({ report: event.target.value })}
-                  />
-                </section>
-
-                <section className="card">
-                  <div className="card-title-row">
-                    <h2 className="card-title">{t('conclusion', language)}</h2>
-                    <span className="muted">
-                      {t('boxHeight', language)}: {boxHeights.conclusion}px
-                    </span>
-                  </div>
-                  <textarea
-                    className="textarea"
-                    rows={3}
-                    value={report.conclusion}
-                    placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
-                    onChange={(event) => updateNarrative({ conclusion: event.target.value })}
-                  />
-                </section>
-              </div>
-
-              <aside className="editor-preview">
-                <div className="preview">
-                  <div className="preview-toolbar">
-                    <span className="toolbar-title">
-                      {mode === 'sheet' ? t('modeSheet', language) : t('preview', language)}
-                    </span>
-                    <span className="muted">
-                      {mode === 'sheet' ? t('resizeHint', language) : t('pageView', language)}
-                    </span>
-                  </div>
-                  <div className="preview-page">
-                    {mode === 'sheet' ? (
-                      <EditableSheet
-                        report={report}
-                        language={language}
-                        boxHeights={boxHeights}
-                        narrative={{ report: report.reportText, conclusion: report.conclusion }}
-                        onBoxHeightsChange={updateBoxHeights}
-                        onPatientChange={updatePatient}
-                        onFindingChange={updateFindingValue}
-                        onNarrativeChange={updateNarrative}
-                      />
-                    ) : (
-                      <SheetPreview report={report} boxHeights={boxHeights} language={language} />
-                    )}
-                  </div>
+            <div className={`editor-grid mode-${mode}`}>
+              {mode === 'preview' ? (
+                // Default presentation: the page alone, full width, nothing else.
+                <div className="editor-page">
+                  <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
                 </div>
-              </aside>
+              ) : null}
+
+              {mode === 'sheet' ? (
+                <div className="editor-page">
+                  <EditableSheet
+                    report={report}
+                    language={language}
+                    boxHeights={boxHeights}
+                    narrative={{ report: report.reportText, conclusion: report.conclusion }}
+                    clinic={state.settings.clinic}
+                    chrome
+                    onBoxHeightsChange={updateBoxHeights}
+                    onPatientChange={updatePatient}
+                    onFindingChange={updateFindingValue}
+                    onNarrativeChange={updateNarrative}
+                  />
+                </div>
+              ) : null}
+
+              {mode === 'form' ? (
+                <>
+                  <div className="editor-form">
+                    <section className="card">
+                      <h2 className="card-title">{t('patient', language)}</h2>
+                      <PatientForm
+                        patient={report.patient}
+                        language={language}
+                        errors={patientErrors}
+                        onChange={updatePatient}
+                      />
+                    </section>
+
+                    <section className="card">
+                      <h2 className="card-title">{t('filters', language)}</h2>
+                      <FilterPicker
+                        value={report.filterId}
+                        language={language}
+                        onChange={handleFilterChange}
+                      />
+                    </section>
+
+                    <section className="card">
+                      <div className="card-title-row">
+                        <h2 className="card-title">{t('parameters', language)}</h2>
+                        <span className="muted">
+                          {filled}/{report.findings.length} {language === 'ar' ? 'مكتمل' : 'filled'}
+                          {' · '}
+                          {detailsFilled}/4 {language === 'ar' ? 'بيانات' : 'details'}
+                        </span>
+                      </div>
+                      <ParameterGrid
+                        report={{
+                          ...report,
+                          findings: panel.flatMap((section) =>
+                            section.rows.map((row) => ({
+                              fieldId: row.field.id,
+                              value: row.value,
+                              note: row.note,
+                            })),
+                          ),
+                        }}
+                        fields={panel.flatMap((section) => section.rows.map((row) => row.field))}
+                        language={language}
+                        onChange={updateFindingValue}
+                        onNoteChange={updateFindingNote}
+                      />
+                    </section>
+
+                    <section className="card">
+                      <div className="card-title-row">
+                        <h2 className="card-title">{t('narrative', language)}</h2>
+                        <span className="muted">
+                          {t('boxHeight', language)}: {boxHeights.report}px
+                        </span>
+                      </div>
+                      <textarea
+                        className="textarea"
+                        rows={7}
+                        value={report.reportText}
+                        placeholder={
+                          language === 'ar'
+                            ? 'وصف النتائج…\nمثال: البطين الأيسر بحجم طبيعي ووظيفة انقباضية طبيعية.'
+                            : 'Findings…\ne.g. Normal LV size and systolic function. No RWMA.'
+                        }
+                        onChange={(event) => updateNarrative({ report: event.target.value })}
+                      />
+                    </section>
+
+                    <section className="card">
+                      <div className="card-title-row">
+                        <h2 className="card-title">{t('conclusion', language)}</h2>
+                        <span className="muted">
+                          {t('boxHeight', language)}: {boxHeights.conclusion}px
+                        </span>
+                      </div>
+                      <textarea
+                        className="textarea"
+                        rows={3}
+                        value={report.conclusion}
+                        placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
+                        onChange={(event) => updateNarrative({ conclusion: event.target.value })}
+                      />
+                    </section>
+                  </div>
+
+                  <aside className="editor-preview">
+                    <div className="preview-page">
+                      <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
+                    </div>
+                  </aside>
+                </>
+              ) : null}
             </div>
 
             {/* Repeated at the end so the same buttons are reachable after scrolling. */}
@@ -441,24 +455,18 @@ function ActionBar(props: ActionBarProps): JSX.Element {
       </span>
 
       <div className="segmented small" role="radiogroup" aria-label={t('fillMode', language)}>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={mode === 'sheet'}
-          className={mode === 'sheet' ? 'is-selected' : ''}
-          onClick={() => props.onMode('sheet')}
-        >
-          {modeLabel('sheet', language)}
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={mode === 'form'}
-          className={mode === 'form' ? 'is-selected' : ''}
-          onClick={() => props.onMode('form')}
-        >
-          {modeLabel('form', language)}
-        </button>
+        {EDITOR_MODES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            aria-checked={mode === option}
+            className={mode === option ? 'is-selected' : ''}
+            onClick={() => props.onMode(option)}
+          >
+            {modeLabel(option, language)}
+          </button>
+        ))}
       </div>
 
       <div className="spacer" />

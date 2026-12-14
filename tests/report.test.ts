@@ -108,9 +108,9 @@ describe('validateReport', () => {
 });
 
 describe('editor presentation', () => {
-  it('defaults a new report to filling the printed page', () => {
+  it('defaults a new report to the page image', () => {
     const report = createEmptyReport();
-    expect(report.mode).toBe('sheet');
+    expect(report.mode).toBe('preview');
     expect(report.boxHeights).toBeNull();
   });
 
@@ -126,9 +126,16 @@ describe('editor presentation', () => {
     expect(parsed!.boxHeights).toEqual({ report: 700, conclusion: 260 });
   });
 
-  it('falls back to the page mode for unknown values', () => {
-    const parsed = parseReport({ ...createEmptyReport(), mode: 'weird' });
+  it('keeps the page-editing choice', () => {
+    const parsed = parseReport({ ...createEmptyReport(), mode: 'sheet' });
     expect(parsed!.mode).toBe('sheet');
+  });
+
+  it('falls back to the image for unknown or missing values', () => {
+    expect(parseReport({ ...createEmptyReport(), mode: 'weird' })!.mode).toBe('preview');
+    const legacy = { ...createEmptyReport() } as Record<string, unknown>;
+    delete legacy['mode'];
+    expect(parseReport(legacy)!.mode).toBe('preview');
   });
 
   it('ignores partial box heights', () => {

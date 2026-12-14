@@ -1,4 +1,4 @@
-import type { LineBlock, RectBlock, TemplateLayout, TextBlock } from './layout';
+import type { ImageBlock, LineBlock, RectBlock, TemplateLayout, TextBlock } from './layout';
 
 /**
  * Structural subset of `CanvasRenderingContext2D` used by the painter.
@@ -24,6 +24,24 @@ export interface Canvas2D {
   save(): void;
   restore(): void;
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
+  /**
+   * Optional: draws the clinic logo. Implementations that cannot decode images
+   * (the recording stub used in tests, for instance) may omit it, in which case
+   * the painter skips the logo instead of failing the whole page.
+   */
+  drawImage?(image: CanvasImageSource, x: number, y: number, width: number, height: number): void;
+}
+
+/**
+ * Resolves the drawable for a logo block.
+ *
+ * The painter never touches the DOM itself: the caller supplies a decoder
+ * (`loadImage`), which keeps `core` free of platform APIs and lets tests inject
+ * a stub. Decoded images are cached by their data payload, because the preview
+ * repaints on every keystroke.
+ */
+export interface PaintImages {
+  readonly load?: (block: ImageBlock) => CanvasImageSource | null;
 }
 
 export const PAPER = '#ffffff';
@@ -32,6 +50,8 @@ export interface PaintTemplateOptions {
   /** Integer/half multiplier. 1 = on-screen A4 preview, 3 ≈ 288 dpi. */
   readonly scale?: number;
   readonly paper?: string;
+  /** Decoded logo source, supplied by the platform layer (see `PaintImages`). */
+  readonly images?: PaintImages;
 }
 
 export const MIN_SCALE = 1;
@@ -63,13 +83,13 @@ export function paintTemplate(
   context.fillRect(0, 0, layout.width, layout.height);
 
   for (const block of layout.blocks) {
-    paintBlock(context, block);
+    paintBlock(context, block, options.images);
   }
 
   context.restore();
 }
 
-function paintBlock(context: Canvas2D, block: TemplateLayout['blocks'][number]): void {
+function paintBlock(context: Canvas2D, block: TemplateLayout['blocks'][number], images?: PaintImages): void {
   switch (block.kind) {
     case 'rect':
       paintRect(context, block);
@@ -79,6 +99,9 @@ function paintBlock(context: Canvas2D, block: TemplateLayout['blocks'][number]):
       return;
     case 'text':
       paintText(context, block);
+      return;
+    case 'image':
+      paintImage(context, block, images);
       return;
     default: {
       const exhaustive: never = block;
@@ -161,6 +184,23 @@ function paintText(context: Canvas2D, block: TextBlock): void {
   context.font = `${weight} ${size}px ${block.font}`;
   context.fillText(block.text, block.x, block.y);
   context.direction = 'ltr';
+}
+
+/**
+ * Draws the logo when the surface supports it and a decoded source is provided.
+ * A missing decoder or a failed decode leaves the header text intact, which is
+ * the documented fallback for the text-only template.
+ */
+function paintImage(context: Canvas2D, block: ImageBlock, images?: PaintImages): void {
+  if (!context.drawImage || !images?.load) return;
+  const source = images.load(block);
+  if (!source) return;
+  context.save();
+  try {
+    context.drawImage(source, block.x, block.y, block.width, block.height);
+  } finally {
+    context.restore();
+  }
 }
 
 /** Human-readable page dimensions for a given scale (used in the UI). */

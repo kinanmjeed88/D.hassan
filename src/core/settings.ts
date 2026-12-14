@@ -1,5 +1,7 @@
 /** Persisted application settings with defaults and defensive parsing. */
 
+import { clinicProfileToRecord, normaliseClinicProfile, type ClinicProfile } from './clinic';
+
 export type Language = 'en' | 'ar';
 export type ExportFormat = 'docx' | 'png' | 'jpg';
 
@@ -15,6 +17,8 @@ export interface AppSettings {
   /** Remember the last used filter across sessions. */
   rememberLastFilter: boolean;
   lastFilterId: string | null;
+  /** Doctor / clinic identity printed on every report (editable in Settings). */
+  clinic: ClinicProfile;
 }
 
 export const IMAGE_SCALE_MIN = 1;
@@ -28,6 +32,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSaveOnExport: true,
   rememberLastFilter: true,
   lastFilterId: null,
+  clinic: normaliseClinicProfile(null),
 };
 
 function pickLanguage(value: unknown): Language {
@@ -57,6 +62,7 @@ export function normaliseSettings(input: unknown): AppSettings {
     autoSaveOnExport: boolOr(record['autoSaveOnExport'], true),
     rememberLastFilter: boolOr(record['rememberLastFilter'], true),
     lastFilterId: typeof record['lastFilterId'] === 'string' ? record['lastFilterId'] : null,
+    clinic: normaliseClinicProfile(record['clinic']),
   };
 }
 
@@ -64,7 +70,11 @@ function boolOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-/** Serialisable settings for backups (stable key order helps diffing). */
+/**
+ * Serialisable settings for backups (stable key order helps diffing).
+ * The clinic profile is flattened through its own serialiser so nested values
+ * are copied by value rather than by reference.
+ */
 export function settingsToRecord(settings: AppSettings): Record<string, unknown> {
-  return { ...settings };
+  return { ...settings, clinic: clinicProfileToRecord(settings.clinic) };
 }

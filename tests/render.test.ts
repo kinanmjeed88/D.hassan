@@ -14,13 +14,16 @@ import {
   requiredBoxHeight,
 } from '@/core/template/layout';
 import { clampScale, exportSize, paintTemplate } from '@/core/template/paint';
+import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 import {
   HEADER,
+  HEADER_LOGO,
   HEADER_RULE,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
   PATIENT_GRID,
   SECTION_HEADINGS,
+  FOOTER,
   TEMPLATE_HEIGHT,
   TEMPLATE_WIDTH,
   pageHeight,
@@ -129,17 +132,26 @@ describe('template geometry', () => {
     expect(pxToMm(661)).toBeCloseTo(100, 0);
   });
 
-  it('grows the page when a box is stretched', () => {
+  it('keeps the page at A4 whatever the box heights are', () => {
     const base = pageHeight({
       report: NARRATIVE_BOXES.report.height,
       conclusion: NARRATIVE_BOXES.conclusion.height,
     });
-    const taller = pageHeight({
-      report: NARRATIVE_BOXES.report.height + 200,
-      conclusion: NARRATIVE_BOXES.conclusion.height,
-    });
     expect(base).toBe(TEMPLATE_HEIGHT);
-    expect(taller).toBe(TEMPLATE_HEIGHT + 200);
+    expect(pageHeight({ report: NARRATIVE_BOXES.report.height + 200, conclusion: 400 })).toBe(
+      TEMPLATE_HEIGHT,
+    );
+    expect(pageHeight({ report: 80, conclusion: 80 })).toBe(TEMPLATE_HEIGHT);
+
+    const layout = templateLayout(
+      { ...createEmptyReport(), reportText: 'x' },
+      {
+        boxHeights: { report: NARRATIVE_BOXES.report.height + 600 },
+      },
+    );
+    expect(layout.height).toBe(TEMPLATE_HEIGHT);
+    // A stretched box is fitted, never allowed to cross the signature band.
+    expect(layout.contentBottom).toBeLessThanOrEqual(FOOTER.top);
   });
 });
 
@@ -148,7 +160,7 @@ describe('templateLayout', () => {
     const layout = templateLayout(createEmptyReport());
     expect(layout.width).toBe(TEMPLATE_WIDTH);
     expect(layout.height).toBeGreaterThanOrEqual(TEMPLATE_HEIGHT);
-    expect(layout.blocks.length).toBeGreaterThan(40);
+    expect(layout.blocks.length).toBeGreaterThan(30);
   });
 
   it('prints every header line of the reference sheet', () => {
@@ -181,15 +193,108 @@ describe('templateLayout', () => {
     }
     expect(texts).toContain('58 %');
     expect(texts).toContain('50 mm');
-    expect(texts).toContain('28');
-    expect(texts).toContain('mmHg');
+    expect(texts).toContain('28 mmHg');
   });
 
-  it('prints ruled lines for unmeasured parameters', () => {
+  it('never prints a ruled write-on line inside a value cell', () => {
+    // The blank sheet carries only the structural rules: the header rule, the
+    // table's frame/row/column rules and the footer's separating rule — ten in
+    // total. Not a single rule lives inside a value cell.
     const lines = templateLayout(createEmptyReport()).blocks.filter((block) => block.kind === 'line');
-    // Header rule + table frame/row/column rules + one write-on line per empty
-    // value cell (7 table cells on a blank sheet).
-    expect(lines.length).toBeGreaterThanOrEqual(15);
+    // Header rule + 3 inner row rules + 5 inner column rules + 1 footer rule.
+    expect(lines).toHaveLength(1 + 3 + 5 + 1);
+
+    // A filled sheet adds no rule either.
+    const filled = templateLayout(sheetReport()).blocks.filter((block) => block.kind === 'line');
+    expect(filled).toHaveLength(lines.length);
+  });
+
+  it('leaves unmeasured parameters completely blank', () => {
+    const table = templateLayout(createEmptyReport()).blocks.filter(
+      (block) =>
+        block.kind === 'text' && block.y > PARAMETER_TABLE.rows[0]! && block.y < PARAMETER_TABLE.rows.at(-1)!,
+    );
+    // Labels only: LVEF/LA, LVEDD/RA, LVESD/PASP, IVS.
+    expect(table).toHaveLength(7);
+    for (const block of table) expect(block).not.toMatchObject({ text: 'mmHg' });
+  });
+
+  it('writes values from the right edge of their cell', () => {
+    const layout = templateLayout(sheetReport());
+    const values = layout.blocks.filter(
+      (block): block is Extract<(typeof layout.blocks)[number], { kind: 'text' }> =>
+        block.kind === 'text' && block.align === 'right' && ['58 %', '50 mm', '28 mmHg'].includes(block.text),
+    );
+    expect(values).toHaveLength(3);
+    for (const block of values) {
+      // Right-anchored runs sit inside the value column, near its far edge.
+      expect(block.x).toBeGreaterThan(PARAMETER_TABLE.columns[1]!);
+    }
+  });
+
+  it('writes the patient entries from the right edge of their box', () => {
+    const layout = templateLayout(sheetReport());
+    const name = layout.blocks.find((block) => block.kind === 'text' && block.text === 'Ahmad Ali');
+    expect(name).toMatchObject({
+      align: 'right',
+      x: PATIENT_GRID.rightBox.x + PATIENT_GRID.rightBox.width - PATIENT_GRID.valuePadding,
+    });
+    const age = layout.blocks.find((block) => block.kind === 'text' && block.text === '54');
+    expect(age).toMatchObject({
+      align: 'right',
+      x: PATIENT_GRID.leftBox.x + PATIENT_GRID.leftBox.width - PATIENT_GRID.valuePadding,
+    });
+  });
+
+  it('prints the identity block the clinician configured', () => {
+    const clinic = {
+      doctorTitle: 'Prof. Dr.',
+      doctorName: 'Hassan Ali Ajeel',
+      specialty: 'Interventional Cardiology',
+      boardLine: 'F.A.C.C.',
+      reportTitle: 'Echocardiography Study',
+      logo: null,
+    };
+    const texts = templateLayout(createEmptyReport(), { clinic })
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => (block as { text: string }).text);
+    expect(texts).toContain('Prof. Dr.');
+    expect(texts).toContain('Hassan Ali Ajeel');
+    expect(texts).toContain('Interventional Cardiology');
+    expect(texts).toContain('F.A.C.C.');
+    expect(texts).toContain('Echocardiography Study');
+    expect(texts).not.toContain('حسن علي عجيل');
+  });
+
+  it('reserves the header band for an optional logo', () => {
+    // 4:1 banner, far wider than the band: it must be scaled to fit.
+    const logo = { mimeType: 'image/png' as const, data: 'AAAA', width: 1600, height: 400 };
+    const blocks = templateLayout(createEmptyReport(), {
+      clinic: { ...DEFAULT_CLINIC_PROFILE, logo },
+    }).blocks;
+    const image = blocks.find((block) => block.kind === 'image');
+    expect(image).toBeDefined();
+    if (image?.kind !== 'image') throw new Error('missing image block');
+
+    // Inside the reserved band, centred on the page axis, aspect ratio kept.
+    expect(image.y).toBeGreaterThanOrEqual(HEADER_LOGO.top);
+    expect(image.y + image.height).toBeLessThanOrEqual(HEADER_LOGO.bottom);
+    expect(image.y + image.height).toBeLessThan(HEADER.doctorLabel.baseline);
+    // Centre within the integer rounding of the box's left edge.
+    expect(Math.abs(image.x + image.width / 2 - TEMPLATE_WIDTH / 2)).toBeLessThanOrEqual(1);
+    expect(image.width).toBeLessThanOrEqual(HEADER_LOGO.maxWidth);
+    expect(image.height).toBeLessThanOrEqual(HEADER_LOGO.maxHeight);
+    // A wide banner keeps its landscape proportions (within the legibility clamp).
+    expect(image.width).toBeGreaterThan(image.height);
+    // The logo is painted before the text it sits above.
+    expect(blocks.indexOf(image)).toBeLessThan(
+      blocks.findIndex((block) => block.kind === 'text' && block.text === HEADER.doctorLabel.text),
+    );
+  });
+
+  it('omits the image block when no logo is configured', () => {
+    const blocks = templateLayout(createEmptyReport()).blocks;
+    expect(blocks.some((block) => block.kind === 'image')).toBe(false);
   });
 
   it('maps every printed slot to a real catalogue field', () => {
@@ -227,10 +332,12 @@ describe('templateLayout', () => {
   it('shifts the conclusion down when the report box grows', () => {
     const normal = templateLayout(sheetReport());
     const stretched = templateLayout(sheetReport(), {
-      boxHeights: { report: NARRATIVE_BOXES.report.height + 300 },
+      boxHeights: { report: NARRATIVE_BOXES.report.height + 100 },
     });
-    expect(stretched.boxes.conclusion.y).toBe(normal.boxes.conclusion.y + 300);
-    expect(stretched.height).toBeGreaterThan(normal.height);
+    expect(stretched.boxes.conclusion.y).toBe(normal.boxes.conclusion.y + 100);
+    // The page is still exactly one A4 sheet.
+    expect(stretched.height).toBe(normal.height);
+    expect(stretched.height).toBe(TEMPLATE_HEIGHT);
   });
 
   it('never emits NaN geometry', () => {

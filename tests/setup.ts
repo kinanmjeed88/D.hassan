@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
 import { resetDatabaseConnection } from '@/services/database';
 import { setPlatform } from '@/platform';
+import { resetClinicImageCache } from '@/services/clinicImage';
 
 /**
  * Global test hygiene: every test starts from an empty IndexedDB connection
@@ -10,6 +11,7 @@ import { setPlatform } from '@/platform';
 beforeEach(async () => {
   await resetDatabaseConnection();
   setPlatform(null);
+  resetClinicImageCache();
 });
 
 // jsdom has no canvas implementation; the report preview and image export call
