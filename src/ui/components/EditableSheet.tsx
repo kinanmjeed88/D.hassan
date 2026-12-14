@@ -16,6 +16,7 @@ import { ENTRY_SIZE_PT, RESIZE, TEMPLATE_WIDTH, printPixels } from '@/core/templ
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
 import type { Language } from '@/ui/i18n';
 
+const EDITOR_FONT_PX = 16;
 export interface BoxHeights {
   readonly report: number;
   readonly conclusion: number;
@@ -152,7 +153,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     const frame = frameRef.current;
     if (!frame || typeof ResizeObserver === 'undefined') return;
     // Match the printed line lengths while retaining a native 16px editing font.
-    const paperWidth = (TEMPLATE_WIDTH * ENTRY_SIZE_PT) / printPixels(ENTRY_SIZE_PT);
+    const paperWidth = (TEMPLATE_WIDTH * EDITOR_FONT_PX) / printPixels(ENTRY_SIZE_PT);
     const fit = (width: number) => {
       if (width <= 0) return;
       frame.style.setProperty('--paper-width', `${paperWidth}px`);
@@ -257,7 +258,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         data-page-size="a4"
         style={
           {
-            '--cell-font': `${ENTRY_SIZE_PT}px`,
+            '--cell-font': `${EDITOR_FONT_PX}px`,
             aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}`,
           } as SheetVars
         }

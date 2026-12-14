@@ -333,7 +333,12 @@ function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
       alignment: AlignmentType.CENTER,
       spacing: { before: 60, after: 120 },
       children: [
-        new TextRun({ text: clinic.reportTitle, bold: true, font: FONT, size: HEADING_SIZE_PT * 2 }),
+        new TextRun({
+          text: clinic.reportTitle,
+          bold: true,
+          font: FONT,
+          size: HEADER.reportTitle.baseSizePt * 2,
+        }),
       ],
     }),
   ];
@@ -547,7 +552,7 @@ function narrativeBox(text: string, heightPx: number): Table {
             new Paragraph({
               bidirectional: startsArabic(line),
               alignment: AlignmentType.LEFT,
-              spacing: { before: 0, after: 0, line: 360 },
+              spacing: { before: 0, after: 0, line: 264 },
               children: [
                 new TextRun({
                   text: line,

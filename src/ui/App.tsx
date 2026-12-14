@@ -2,6 +2,7 @@ import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildPanel } from '@/core/panel';
 import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
+import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
@@ -39,7 +40,9 @@ export function App(): JSX.Element {
   const report = state.activeReport;
   const reportId = report?.id;
   const mode: EditorMode = report?.mode ?? 'sheet';
-  const boxHeights: BoxHeights = report?.boxHeights ?? DEFAULT_BOX_HEIGHTS;
+  const boxHeights: BoxHeights = report
+    ? fitNarratives(report, report.boxHeights ?? DEFAULT_BOX_HEIGHTS)
+    : DEFAULT_BOX_HEIGHTS;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -515,6 +518,11 @@ function ActionBar(props: ActionBarProps): JSX.Element {
       <button
         type="button"
         className="button primary small"
+        title={
+          language === 'ar'
+            ? 'صفحة A4 ثابتة، عدّل التقرير داخل التطبيق قبل التصدير'
+            : 'Fixed A4 page. Edit the report in the app before export.'
+        }
         onClick={props.onExportWord}
         disabled={busy || blockers}
       >
@@ -528,8 +536,8 @@ function ActionBar(props: ActionBarProps): JSX.Element {
 function renderToast(text: string, language: 'en' | 'ar'): string {
   if (text.includes('image-text-overflow'))
     return language === 'ar'
-      ? 'النص أطول من مساحة الصورة. كبّر حقل النص أو صدّر ملف Word لحفظ النص كاملاً.'
-      : 'Text exceeds the image area. Enlarge the text box or export Word for the complete text.';
+      ? 'يتجاوز النص مساحة صفحة A4. اختصر النص أو احذف الأسطر الفارغة قبل التصدير. لم يُحذف أي محتوى.'
+      : 'Text exceeds one A4 page. Remove extra lines or shorten the text before exporting. No content was removed.';
   const [key, ...rest] = text.split(/[:]/);
   const detail = rest.join(':').trim();
   const map: Record<string, { en: string; ar: string }> = {

@@ -139,7 +139,7 @@ export function estimateTextWidth(text: string, sizePx: number): number {
 
 /** Leave room for Arabic marks and descenders on adjacent lines. */
 export function lineHeightFor(sizePx: number): number {
-  return Math.ceil(sizePx * 1.55);
+  return Math.ceil(sizePx * 1.18);
 }
 
 /**

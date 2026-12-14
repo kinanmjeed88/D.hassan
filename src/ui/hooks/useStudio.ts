@@ -4,7 +4,7 @@ import { createBackupArchive, readBackupArchive } from '@/core/backup';
 import { createEmptyReport, parseReport, withFilterFindings, type EchoReport } from '@/core/report';
 import { normaliseSettings, settingsToRecord, type AppSettings } from '@/core/settings';
 import type { ReferenceAlgorithm } from '@/core/types';
-import { packReportDocx } from '@/core/docx/buildReportDocx';
+import { packFixedPage } from '@/core/docx/fixedPage';
 import { ReportRepository, SettingsRepository } from '@/services/database';
 import { blobToUint8, renderReportImage } from '@/services/exportImage';
 import { backupFileName, exportFileName } from '@/platform/fileName';
@@ -445,11 +445,13 @@ function message(error: unknown): string {
 
 /** Default Word generator used by the app; injected in tests. */
 async function defaultDocx(report: EchoReport, settings: AppSettings): Promise<Uint8Array> {
-  return packReportDocx(report, {
-    language: settings.language,
+  const image = await renderReportImage(report, {
+    format: 'png',
+    scale: 2,
     boxHeights: report.boxHeights ?? undefined,
     clinic: settings.clinic,
   });
+  return packFixedPage(await blobToUint8(image.blob), settings.clinic);
 }
 
 /** Default bitmap generator used by the app; injected in tests. */

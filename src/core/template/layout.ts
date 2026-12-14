@@ -15,6 +15,8 @@ import {
   ARABIC_STACK,
   BOX_BORDER_WEIGHT,
   BOX_GAP,
+  BOX_CAPACITY,
+  RESIZE,
   FOOTER,
   HEADER,
   HEADER_LOGO,
@@ -157,7 +159,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
     conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
   };
-  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const fitted = fitNarratives(report, requested);
   const reportHeight = fitted.report;
   blocks.push(headingBlock(SECTION_HEADINGS.report));
   // Rect bounds are the *outer* edge of the border, so a 3 px rule covers the
@@ -625,7 +627,24 @@ function printedLabel(field: FieldDefinition): string {
 // ----------------------------------------------------------- free-text box
 const BODY_SIZE_PT = ENTRY_SIZE_PT;
 const BODY_INSET_X = 18;
-const BODY_INSET_Y = Math.ceil(printPixels(BODY_SIZE_PT)) + 8;
+const BODY_INSET_Y = Math.ceil(printPixels(BODY_SIZE_PT)) + 4;
+/** Borrow only unused space from the adjacent section before refusing overflow. */
+export function fitNarratives(
+  report: Pick<EchoReport, 'reportText' | 'conclusion'>,
+  requested: { report: number; conclusion: number },
+) {
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const needed = (text: string) =>
+    Math.max(RESIZE.minHeight, requiredBoxHeight(text, NARRATIVE_BOXES.report.width));
+  const body = needed(report.reportText),
+    summary = needed(report.conclusion);
+  if (body + summary > BOX_CAPACITY) return fitted;
+  const height = Math.min(BOX_CAPACITY - summary, Math.max(fitted.report, body));
+  return {
+    report: height,
+    conclusion: Math.min(BOX_CAPACITY - height, Math.max(fitted.conclusion, summary)),
+  };
+}
 
 function bodyTextBlocks(text: string, box: RectBlock) {
   const size = printPixels(BODY_SIZE_PT);

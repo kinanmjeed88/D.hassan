@@ -280,6 +280,14 @@ describe('useStudio', () => {
     const xml = strFromU8(unzipSync(saved[0]!.bytes)['word/document.xml']!);
     expect(xml).toContain('Dr. Hassan A. Ajeel');
     expect(xml).toContain('Echocardiography Study');
+    // A single page-relative image and no reflowable table or second paragraph.
+    expect(xml.match(/<w:p>/g)).toHaveLength(1);
+    expect(xml.match(/<wp:anchor /g)).toHaveLength(1);
+    expect(xml).toContain('<wp:wrapNone/>');
+    expect(xml).not.toContain('<w:tbl>');
+    expect(xml).toContain('w:w="11906" w:h="16838"');
+    expect(xml).toContain('cx="7560310" cy="10692130"');
+    expect(xml.match(/relativeFrom="page"/g)).toHaveLength(2);
   });
 
   it('includes the clinic identity in backups and restores it', async () => {

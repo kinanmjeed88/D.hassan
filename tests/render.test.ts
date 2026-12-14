@@ -395,7 +395,7 @@ describe('text metrics', () => {
 
 describe('body box helpers', () => {
   it('reports how many lines fit', () => {
-    expect(bodyCapacity(552)).toBe(9);
+    expect(bodyCapacity(552)).toBe(13);
     expect(bodyCapacity(80)).toBeGreaterThanOrEqual(1);
   });
 
@@ -428,18 +428,13 @@ describe('paintTemplate', () => {
     expect(rtlCalls.length).toBeGreaterThan(0);
   });
 
-  it('uses physical 18pt headings and 16pt entries at A4 resolution', () => {
+  it('uses 18pt titles, 16pt headings and 14pt entries at A4 resolution', () => {
     const layout = templateLayout(sheetReport());
     for (const block of layout.blocks) {
       if (block.kind !== 'text') continue;
-      const isHeading = [
-        HEADER.reportTitle.text,
-        HEADER.doctorName.text,
-        'Report',
-        'Conclusion',
-        'Parameter Values',
-      ].includes(block.text);
-      expect(block.size).toBeCloseTo(((isHeading ? 18 : 16) * 167.6) / 72);
+      const title = [HEADER.reportTitle.text, HEADER.doctorName.text].includes(block.text);
+      const isHeading = ['Report', 'Conclusion', 'Parameter Values'].includes(block.text);
+      expect(block.size).toBeCloseTo(((title ? 18 : isHeading ? 16 : 14) * 167.6) / 72);
     }
   });
   it('keeps bilingual baselines apart and refuses to save a truncated image', async () => {
@@ -455,7 +450,7 @@ describe('paintTemplate', () => {
         b.kind === 'text' && report[key].split('\n').includes(b.text) ? [b.y] : [],
       );
       expect(lines.length).toBe(report[key].split('\n').length);
-      expect(lines[1]! - lines[0]!).toBeGreaterThan(55);
+      expect(lines[1]! - lines[0]!).toBeGreaterThan(37);
       await expect(renderReportImage({ ...report, [key]: 'طبيعي\n'.repeat(30) })).rejects.toThrow(
         'image-text-overflow',
       );
@@ -481,3 +476,18 @@ describe('formatIsoDate', () => {
     expect(formatIsoDate('unknown')).toBe('unknown');
   });
 });
+it.each(['reportText', 'conclusion'] as const)(
+  'borrows unused space for %s without moving the footer',
+  (key) => {
+    const lines = Array.from({ length: key === 'reportText' ? 15 : 8 }, (_, i) => `سطر ${i}`);
+    const layout = templateLayout({ ...sheetReport(), [key]: lines.join('\n') });
+    expect(layout.narrativeOverflow).toBe(false);
+    expect(layout.height).toBe(TEMPLATE_HEIGHT);
+    expect(layout.contentBottom).toBeLessThanOrEqual(FOOTER.top);
+    expect(
+      layout.blocks.flatMap((block) =>
+        block.kind === 'text' && block.text.startsWith('سطر ') ? [block.text] : [],
+      ),
+    ).toEqual(lines);
+  },
+);

@@ -13,8 +13,9 @@
 
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 
-export const ENTRY_SIZE_PT = 16;
-export const HEADING_SIZE_PT = 18;
+export const ENTRY_SIZE_PT = 14;
+export const HEADING_SIZE_PT = 16;
+export const TITLE_SIZE_PT = 18;
 /** Printed points on the A4 bitmap, distinct from the browser's CSS px. */
 export function printPixels(points: number) {
   return (points * PX_PER_DPI) / 72;
@@ -71,7 +72,7 @@ export const HEADER = {
   doctorName: {
     text: DEFAULT_CLINIC_PROFILE.doctorName,
     baseline: 151,
-    baseSizePt: HEADING_SIZE_PT,
+    baseSizePt: TITLE_SIZE_PT,
     targetWidth: 214,
     arabic: true,
   },
@@ -92,7 +93,7 @@ export const HEADER = {
   reportTitle: {
     text: DEFAULT_CLINIC_PROFILE.reportTitle,
     baseline: 298,
-    baseSizePt: HEADING_SIZE_PT,
+    baseSizePt: TITLE_SIZE_PT,
     targetWidth: 361,
     arabic: false,
   },

@@ -77,5 +77,12 @@ export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
 }
 
 export function blobToUint8(blob: Blob): Promise<Uint8Array> {
-  return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  if (typeof blob.arrayBuffer === 'function')
+    return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
 }

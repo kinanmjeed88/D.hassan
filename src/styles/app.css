@@ -1672,7 +1672,7 @@ textarea[dir='auto'] {
   resize: none;
   overflow: auto;
   overscroll-behavior: contain;
-  line-height: 1.55;
+  line-height: 1.18;
   font-size: var(--cell-font, 16px);
   text-align: start;
   white-space: pre-wrap;
