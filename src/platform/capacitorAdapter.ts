@@ -1,10 +1,8 @@
-import { sanitiseSegment } from '@/core/paths';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
 import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } from './types';
 
-const EXPORT_FOLDER = 'EchoReportStudio';
+const EXPORT_FOLDER = 'echo';
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -26,11 +24,9 @@ function fromBase64(base64: string): Uint8Array {
 /**
  * Android adapter built on Capacitor.
  *
- * Reports are written to the app's Documents folder (private, no permissions
- * needed) and then offered through the system share sheet so the clinician can
- * send them to WhatsApp/Drive or open them in Word. That two-step flow is the
- * only reliable way to hand a file to another app on Android 10+ without
- * requesting broad storage permissions.
+ * Exports are written directly to Documents/echo without invoking Android's
+ * share sheet. Capacitor's scoped-storage implementation writes through the
+ * platform Documents API and does not require broad storage permissions.
  */
 export class CapacitorAdapter implements PlatformAdapter {
   readonly kind = 'android' as const;
@@ -43,17 +39,16 @@ export class CapacitorAdapter implements PlatformAdapter {
     fileName: string,
     bytes: Uint8Array,
     _mimeType: string,
-    doctorName = EXPORT_FOLDER,
+    _doctorName = EXPORT_FOLDER,
   ): Promise<SaveResult> {
-    const folder = sanitiseSegment(doctorName, EXPORT_FOLDER).replace(/^\.+$/, EXPORT_FOLDER);
-    return this.writeAndShare(fileName, bytes, folder);
+    return this.writeExport(fileName, bytes, EXPORT_FOLDER);
   }
 
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
-    return this.writeAndShare(fileName, bytes);
+    return this.writeExport(fileName, bytes);
   }
 
-  private async writeAndShare(
+  private async writeExport(
     fileName: string,
     bytes: Uint8Array,
     folder = EXPORT_FOLDER,
@@ -68,11 +63,6 @@ export class CapacitorAdapter implements PlatformAdapter {
         directory: Directory.Documents,
         recursive: true,
       });
-      await Share.share({
-        title: fileName,
-        url: result.uri,
-        dialogTitle: 'Share report',
-      }).catch(() => undefined);
       return { location: `Documents/${folder}`, path: result.uri };
     } catch (error) {
       throw new PlatformError(`android-write-failed:${String(error)}`, 'io');

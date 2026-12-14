@@ -15,6 +15,12 @@ import { ParameterGrid } from '@/ui/components/ParameterGrid';
 import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { isRtl, t } from '@/ui/i18n';
+import { APP_VERSION } from '@/ui/hooks/useStudio';
+import {
+  checkAndroidUpdate,
+  downloadAndInstallAndroidUpdate,
+  type AndroidUpdate,
+} from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -36,6 +42,23 @@ export function App(): JSX.Element {
   useArabicSelection();
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
+  const [availableUpdate, setAvailableUpdate] = useState<AndroidUpdate | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void checkAndroidUpdate(APP_VERSION)
+      .then((update) => {
+        if (active) setAvailableUpdate(update);
+      })
+      .catch(() => {
+        // The app remains usable offline; a later launch will check again.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const report = state.activeReport;
   const reportId = report?.id;
@@ -445,6 +468,50 @@ export function App(): JSX.Element {
           </div>
         ) : null}
       </main>
+
+      {availableUpdate ? (
+        <div className="update-overlay" role="dialog" aria-modal="true" aria-labelledby="update-title">
+          <section className="update-dialog">
+            <h2 id="update-title">{language === 'ar' ? 'يتوفر تحديث جديد' : 'Update available'}</h2>
+            <p>
+              {language === 'ar' ? 'الإصدار الجديد:' : 'New version:'}{' '}
+              <strong>{availableUpdate.version}</strong>
+            </p>
+            {updateError ? (
+              <p role="alert">
+                {language === 'ar'
+                  ? 'تعذر تنزيل التحديث. تحقق من الاتصال وحاول مجدداً.'
+                  : 'Could not download the update. Check your connection and try again.'}
+              </p>
+            ) : null}
+            <div className="update-actions">
+              <button
+                type="button"
+                className="button primary"
+                disabled={installingUpdate}
+                onClick={() => {
+                  setInstallingUpdate(true);
+                  setUpdateError(false);
+                  void downloadAndInstallAndroidUpdate(availableUpdate)
+                    .catch(() => setUpdateError(true))
+                    .finally(() => setInstallingUpdate(false));
+                }}
+              >
+                {installingUpdate
+                  ? language === 'ar'
+                    ? 'جارٍ التنزيل…'
+                    : 'Downloading…'
+                  : language === 'ar'
+                    ? 'تنزيل وتثبيت'
+                    : 'Download and install'}
+              </button>
+              <button type="button" className="button" onClick={() => setAvailableUpdate(null)}>
+                {language === 'ar' ? 'لاحقاً' : 'Later'}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
 
       {state.toast ? (
         <div className={`toast toast-${state.toast.tone}`} role="status" onClick={dismissToast}>
