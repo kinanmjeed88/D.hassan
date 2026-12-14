@@ -10,7 +10,7 @@ import { blobToUint8, renderReportImage } from '@/services/exportImage';
 import { backupFileName, exportFileName } from '@/platform/fileName';
 import type { PlatformAdapter } from '@/platform/types';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
 
 export interface StudioReadyState {
   readonly status: 'ready';
@@ -292,7 +292,12 @@ export function useStudio(options: UseStudioOptions): Studio {
       try {
         const saved = await ensureSaved(report);
         const bytes = await createDocx(saved, settings);
-        const fileName = exportFileName(saved, 'docx', settings, platform.kind === 'android');
+        const fileName = exportFileName(
+          saved,
+          'docx',
+          platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
+          platform.kind === 'android',
+        );
         const result = await platform.saveExport(
           fileName,
           bytes,
@@ -319,7 +324,12 @@ export function useStudio(options: UseStudioOptions): Studio {
       try {
         const saved = await ensureSaved(report);
         const { bytes, extension } = await createImage(saved, settings);
-        const fileName = exportFileName(saved, extension, settings, platform.kind === 'android');
+        const fileName = exportFileName(
+          saved,
+          extension,
+          platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
+          platform.kind === 'android',
+        );
         const result = await platform.saveExport(
           fileName,
           bytes,

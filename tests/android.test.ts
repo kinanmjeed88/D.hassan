@@ -10,14 +10,7 @@ vi.mock('@capacitor/filesystem', () => ({
   },
   Directory: { Documents: 'DOCUMENTS' },
 }));
-vi.mock('@capacitor/share', () => ({
-  Share: {
-    share: vi.fn(async () => {
-      throw new Error('cancelled');
-    }),
-  },
-}));
-it.each(['docx', 'png', 'jpg'] as const)('saves %s in Documents before sharing', async (extension) => {
+it.each(['docx', 'png', 'jpg'] as const)('saves %s directly in Documents/echo', async (extension) => {
   const report = createEmptyReport();
   report.patient.name = 'أحمد علي';
   const filename = exportFileName(report, extension, undefined, true);
@@ -27,8 +20,8 @@ it.each(['docx', 'png', 'jpg'] as const)('saves %s in Documents before sharing',
   );
   const { CapacitorAdapter } = await import('@/platform/capacitorAdapter');
   const saved = await new CapacitorAdapter().saveExport(filename, new Uint8Array([1]), '', 'حسن/علي');
-  expect(saved.location).toBe('Documents/حسن علي');
+  expect(saved.location).toBe('Documents/echo');
   expect(Filesystem.writeFile).toHaveBeenCalledWith(
-    expect.objectContaining({ directory: Directory.Documents, path: `حسن علي/${filename}`, data: 'AQ==' }),
+    expect.objectContaining({ directory: Directory.Documents, path: `echo/${filename}`, data: 'AQ==' }),
   );
 });

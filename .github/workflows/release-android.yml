@@ -1,0 +1,119 @@
+name: Android signed release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  release:
+    name: Version, sign, and publish Android release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Increment patch version and build number
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          PATCH=$((PATCH + 1))
+          NEXT_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
+          node -e "const fs=require('fs'); const p=require('./package.json'); p.version=process.argv[1]; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n')" "$NEXT_VERSION"
+          echo "version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+          echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "VITE_APP_VERSION=$NEXT_VERSION+$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$BUILD_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Generate Android assets
+        run: |
+          node scripts/generate-icons.mjs
+          npx @capacitor/assets generate --iconBackgroundColor '#0f766e' --iconBackgroundColorDark '#0f766e' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#0f172a' --android --ios false
+
+      - name: Create Android project and sync
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure release signing and version code
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_STORE_PASSWORD KEYSTORE_KEY_ALIAS KEYSTORE_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then echo "::error::Missing repository secret: $name"; exit 1; fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/echo-release.keystore
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          path = Path('android/app/build.gradle')
+          text = path.read_text()
+          text, code_count = re.subn(r'\bversionCode\s+\d+', f"versionCode {os.environ['VERSION_CODE']}", text, count=1)
+          text, name_count = re.subn(r"\bversionName\s+['\"][^'\"]+['\"]", f"versionName '{os.environ['VITE_APP_VERSION']}'", text, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit('Could not find Android versionCode/versionName in generated Gradle file')
+          signing = '''\n    signingConfigs {\n        release {\n            storeFile file('echo-release.keystore')\n            storePassword System.getenv('KEYSTORE_STORE_PASSWORD')\n            keyAlias System.getenv('KEYSTORE_KEY_ALIAS')\n            keyPassword System.getenv('KEYSTORE_KEY_PASSWORD')\n        }\n    }\n'''
+          if 'signingConfigs {' not in text:
+              text = text.replace('android {', 'android {' + signing, 1)
+          text, release_count = re.subn(r'(buildTypes\s*\{\s*release\s*\{)', r'\1\n            signingConfig signingConfigs.release', text, count=1)
+          if release_count != 1:
+              raise SystemExit('Could not find Android release build type in generated Gradle file')
+          path.write_text(text)
+          PY
+
+      - name: Assemble signed release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          TAG="v${{ steps.version.outputs.version }}+${{ steps.version.outputs.build_number }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json
+          git commit -m "chore(release): $TAG"
+          git push origin HEAD:${GITHUB_REF_NAME}
+          gh release create "$TAG" "$APK" --title "Echo Report $TAG" --notes "Android release $TAG (build ${{ steps.version.outputs.build_number }})."
