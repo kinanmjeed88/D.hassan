@@ -22,6 +22,8 @@ import {
   INK,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
+  ENTRY_SIZE_PT,
+  PX_PER_DPI,
   PATIENT_GRID,
   RULE_THIN,
   SECTION_HEADINGS,
@@ -124,6 +126,7 @@ export interface TemplateLayoutOptions {
    * which keeps every existing caller (and saved page) byte-identical.
    */
   readonly clinic?: ClinicProfile;
+  readonly hidePatientValues?: boolean;
 }
 
 /** Value shown inside the parameter table for fields the filter does not cover. */
@@ -134,7 +137,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   const clinic = options.clinic ?? DEFAULT_CLINIC_PROFILE;
 
   blocks.push(...headerBlocks(clinic));
-  blocks.push(...patientGridBlocks(report));
+  blocks.push(...patientGridBlocks(report, options.hidePatientValues));
 
   // Full-width rule under the header.
   blocks.push({
@@ -358,16 +361,22 @@ function fitLogo(logo: ClinicLogo): { x: number; y: number; width: number; heigh
 }
 
 // ------------------------------------------------------------ patient grid
-/**
- * Two value tables plus four right-aligned labels.
- *
- * Arabic labels live at the *right* of the sheet, so — exactly like the source
- * document — a label sits between the left (age/date) and right (name/referrer)
- * value tables.
- */
-function patientGridBlocks(report: EchoReport): LayoutBlock[] {
+// Reserve the date picker affordance and both cell insets. Anchor both rows
+// at the original right edge so the adjacent Arabic labels never move.
+export function ageDateBox(studyDate: string) {
+  const bounds = PATIENT_GRID.leftBox;
+  const size = (ENTRY_SIZE_PT * PX_PER_DPI) / 72;
+  const date = formatIsoDate(studyDate) || 'DD/MM/YYYY';
+  const width = Math.min(
+    bounds.width,
+    Math.ceil(estimateTextWidth(date, size) + 2 * PATIENT_GRID.valuePadding + size * 2),
+  );
+  return { width, x: bounds.x + bounds.width - width };
+}
+function patientGridBlocks(report: EchoReport, hideValues = false): LayoutBlock[] {
   const blocks: LayoutBlock[] = [];
-  const { top, rowDivider, bottom, leftBox, rightBox } = PATIENT_GRID;
+  const { top, rowDivider, bottom, rightBox } = PATIENT_GRID;
+  const leftBox = ageDateBox(report.patient.studyDate);
 
   for (const box of [leftBox, rightBox]) {
     blocks.push({
@@ -401,9 +410,10 @@ function patientGridBlocks(report: EchoReport): LayoutBlock[] {
     label(PATIENT_GRID.referrerLabel, labelSize),
   );
 
+  if (hideValues) return blocks;
   // Age + date sit inside the narrow left table, name + referrer in the wide one.
   blocks.push(
-    valueBlock(report.patient.age, leftBox, baselineFor(top, rowDivider), valueSize),
+    valueBlock(report.patient.age, leftBox, baselineFor(top, rowDivider), valueSize, true),
     valueBlock(formatIsoDate(report.patient.studyDate), leftBox, baselineFor(rowDivider, bottom), valueSize),
     valueBlock(report.patient.name, rightBox, baselineFor(top, rowDivider), valueSize),
     valueBlock(report.patient.referredBy, rightBox, baselineFor(rowDivider, bottom), valueSize),
@@ -445,17 +455,19 @@ function valueBlock(
   box: { x: number; width: number },
   baseline: number,
   size: number,
+  forceRight = false,
 ): TextBlock {
   const rtl = startsArabic(text);
+  const right = forceRight || rtl;
   const pad = PATIENT_GRID.valuePadding;
   return {
     kind: 'text',
-    x: rtl ? box.x + box.width - pad : box.x + pad,
+    x: right ? box.x + box.width - pad : box.x + pad,
     y: baseline,
     text,
     size,
     font: SERIF_STACK,
-    align: rtl ? 'right' : 'left',
+    align: right ? 'right' : 'left',
     rtl,
   };
 }
@@ -604,7 +616,7 @@ function printedLabel(field: FieldDefinition): string {
 }
 
 // ----------------------------------------------------------- free-text box
-const BODY_SIZE_PT = 12;
+const BODY_SIZE_PT = ENTRY_SIZE_PT;
 const BODY_INSET_X = 18;
 const BODY_INSET_Y = 26;
 

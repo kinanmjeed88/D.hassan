@@ -232,7 +232,7 @@ describe('templateLayout', () => {
     }
   });
 
-  it('writes the patient entries from the left edge of their box', () => {
+  it('aligns English names left but numeric ages right', () => {
     const layout = templateLayout(sheetReport());
     const name = layout.blocks.find((block) => block.kind === 'text' && block.text === 'Ahmad Ali');
     expect(name).toMatchObject({
@@ -241,8 +241,8 @@ describe('templateLayout', () => {
     });
     const age = layout.blocks.find((block) => block.kind === 'text' && block.text === '54');
     expect(age).toMatchObject({
-      align: 'left',
-      x: PATIENT_GRID.leftBox.x + PATIENT_GRID.valuePadding,
+      align: 'right',
+      x: PATIENT_GRID.leftBox.x + PATIENT_GRID.leftBox.width - PATIENT_GRID.valuePadding,
     });
   });
 

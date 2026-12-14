@@ -175,6 +175,10 @@ describe('configurable clinic identity', () => {
   it('writes the patient entries and measurements by writing direction', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     const paragraphs = xml.split('</w:p>');
+    const age = paragraphs.find((p) => p.includes('>54</w:t>'));
+    expect(age).toContain('w:jc w:val="right"');
+    for (const value of ['54', '14/03/2026', '58 %', 'Normal LV size and systolic function.'])
+      expect(paragraphs.find((p) => p.includes(`>${value}</w:t>`))).toContain('w:sz w:val="32"');
     expect(paragraphs.find((p) => p.includes('أحمد علي حسين'))).toContain(`w:jc w:val="right"`);
     expect(paragraphs.find((p) => p.includes('58 %'))).toContain(`w:jc w:val="left"`);
   });

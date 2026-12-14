@@ -10,7 +10,7 @@ import {
   ptToPx,
   RESIZE,
 } from './geometry';
-import { fitPriority, PARAMETER_SLOTS } from './layout';
+import { ageDateBox, fitPriority, PARAMETER_SLOTS } from './layout';
 import type { Box } from './geometry';
 
 /**
@@ -65,6 +65,7 @@ export interface TemplateHotspots {
 }
 
 export interface HotspotOptions {
+  readonly studyDate?: string;
   readonly boxHeights?: { readonly report?: number; readonly conclusion?: number };
 }
 
@@ -78,7 +79,8 @@ export interface HotspotOptions {
 export const CELL_PADDING = PARAMETER_TABLE.labelPadding;
 
 export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots {
-  const { top, rowDivider, bottom, leftBox, rightBox } = PATIENT_GRID;
+  const { top, rowDivider, bottom, rightBox } = PATIENT_GRID;
+  const leftBox = ageDateBox(options.studyDate ?? '');
   const halfHeight = rowDivider - top;
 
   const cells: CellHotspot[] = [
@@ -134,7 +136,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
         kind: 'parameter',
         box: { x: start, y: rowTop + 2, width: end - start, height: rowBottom - rowTop - 4 },
         align: 'right',
-        fontSizePx: ptToPx(13),
+        fontSizePx: ptToPx(PARAMETER_TABLE.valueSizePt),
         // Screen-reader name; the printed label is already on the sheet.
         label: printedLabel(fieldId),
         unit: field.unit,

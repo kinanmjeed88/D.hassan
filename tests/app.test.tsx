@@ -7,7 +7,7 @@ import { setPlatform } from '@/platform';
 import type { PlatformAdapter } from '@/platform/types';
 
 /** Helper: switch the editor to the mode requested by its action-bar radio. */
-async function switchMode(name: 'Form only' | 'Fill on page' | 'Page image'): Promise<void> {
+async function switchMode(name: 'Form only' | 'Fill on page'): Promise<void> {
   const radios = await screen.findAllByRole('radio', { name });
   await userEvent.click(radios[0]!);
 }
@@ -67,9 +67,7 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // The editor opens on the page image: no form, no inputs, no tools.
-    expect(await screen.findByTestId('sheet-image')).toBeInTheDocument();
-    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(await screen.findByLabelText('Patient name')).toBeInTheDocument();
     expect(document.getElementById('field-lvef')).toBeNull();
 
     // The form workspace still holds every control it always had.
@@ -127,7 +125,7 @@ describe('App', () => {
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
-    await screen.findByTestId('sheet-image');
+    await screen.findByLabelText('Patient name');
 
     const toolbars = screen.getAllByRole('toolbar');
     expect(toolbars).toHaveLength(2);
@@ -139,24 +137,17 @@ describe('App', () => {
     }
   });
 
-  it('opens on the page image only, then offers page and form editing', async () => {
+  it('opens directly on the editable sheet and offers form editing', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // Default is the image: the printed page with no options around it.
-    const imageModes = await screen.findAllByRole('radio', { name: 'Page image' });
-    expect(imageModes).toHaveLength(2);
-    for (const radio of imageModes) expect(radio).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('sheet-image')).toBeInTheDocument();
-    expect(screen.queryAllByRole('separator')).toHaveLength(0);
-    expect(screen.queryByLabelText('Patient name', { selector: '#patient-name' })).toBeNull();
-    expect(document.getElementById('field-lvef')).toBeNull();
-
-    // Page mode: the same sheet, now editable in place, with its resize tools.
-    await switchMode('Fill on page');
+    expect(screen.queryByRole('radio', { name: 'Page image' })).toBeNull();
+    expect(screen.queryByTestId('sheet-image')).toBeNull();
+    for (const radio of await screen.findAllByRole('radio', { name: 'Fill on page' }))
+      expect(radio).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
     expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toBeInTheDocument();
     // Still no side panel: editing happens on the page itself.

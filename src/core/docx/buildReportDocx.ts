@@ -27,13 +27,14 @@ import {
   HEADER_RULE,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
+  ENTRY_SIZE_PT,
   PATIENT_GRID,
   SECTION_HEADINGS,
   stampBox,
   STAMP_LABEL,
   pxToPt,
 } from '@/core/template/geometry';
-import { fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
+import { ageDateBox, fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
 import { printedLabel } from '@/core/template/hotspots';
 
 /**
@@ -340,6 +341,7 @@ function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
  * exactly as in the source document.
  */
 function patientGrid(report: EchoReport): Table {
+  const { width: dateWidth } = ageDateBox(report.patient.studyDate);
   const labelCell = (text: string): TableCell =>
     new TableCell({
       width: { size: twips(120), type: WidthType.DXA },
@@ -361,7 +363,7 @@ function patientGrid(report: EchoReport): Table {
       ],
     });
 
-  const valueCell = (text: string, widthPx: number): TableCell =>
+  const valueCell = (text: string, widthPx: number, forceRight = false): TableCell =>
     new TableCell({
       width: { size: twips(widthPx), type: WidthType.DXA },
       borders: rules(6),
@@ -371,7 +373,7 @@ function patientGrid(report: EchoReport): Table {
         new Paragraph({
           // docx mirrors LEFT to RIGHT automatically in bidirectional paragraphs.
           bidirectional: startsArabic(text),
-          alignment: AlignmentType.LEFT,
+          alignment: forceRight && !startsArabic(text) ? AlignmentType.RIGHT : AlignmentType.LEFT,
           children: [
             new TextRun({
               text: text === '' ? ' ' : text,
@@ -392,26 +394,21 @@ function patientGrid(report: EchoReport): Table {
 
   return new Table({
     width: {
-      size: twips(PATIENT_GRID.leftBox.width + PATIENT_GRID.rightBox.width + 260),
+      size: twips(dateWidth + PATIENT_GRID.rightBox.width + 260),
       type: WidthType.DXA,
     },
-    columnWidths: [
-      twips(PATIENT_GRID.leftBox.width),
-      twips(120),
-      twips(PATIENT_GRID.rightBox.width),
-      twips(140),
-    ],
+    columnWidths: [twips(dateWidth), twips(120), twips(PATIENT_GRID.rightBox.width), twips(140)],
     layout: TableLayoutType.FIXED,
     borders: { ...TRANSPARENT, insideHorizontal: TRANSPARENT, insideVertical: TRANSPARENT },
     rows: [
       row([
-        valueCell(report.patient.age, PATIENT_GRID.leftBox.width),
+        valueCell(report.patient.age, dateWidth, true),
         labelCell(PATIENT_GRID.ageLabel.text),
         valueCell(report.patient.name, PATIENT_GRID.rightBox.width),
         labelCell(PATIENT_GRID.nameLabel.text),
       ]),
       row([
-        valueCell(formatIsoDate(report.patient.studyDate), PATIENT_GRID.leftBox.width),
+        valueCell(formatIsoDate(report.patient.studyDate), dateWidth),
         labelCell(PATIENT_GRID.dateLabel.text),
         valueCell(report.patient.referredBy, PATIENT_GRID.rightBox.width),
         labelCell(PATIENT_GRID.referrerLabel.text),
@@ -493,7 +490,7 @@ function parameterTable(report: EchoReport): Table {
         new Paragraph({
           bidirectional: startsArabic(printed),
           alignment: AlignmentType.LEFT,
-          children: [new TextRun({ text: printed, font: FONT, size: 24 })],
+          children: [new TextRun({ text: printed, font: FONT, size: ENTRY_SIZE_PT * 2 })],
         }),
       ],
     });
@@ -545,7 +542,7 @@ function narrativeBox(text: string, heightPx: number): Table {
                 new TextRun({
                   text: line,
                   font: FONT,
-                  size: 24,
+                  size: ENTRY_SIZE_PT * 2,
                   rightToLeft: startsArabic(line),
                 }),
               ],

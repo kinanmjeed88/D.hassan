@@ -15,6 +15,7 @@
 
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 
+export const ENTRY_SIZE_PT = 16;
 export const TEMPLATE_WIDTH = 1387;
 export const TEMPLATE_HEIGHT = 1962;
 /** CSS px per millimetre at the template's native scale (A4 width 210 mm). */
@@ -138,7 +139,7 @@ export const PATIENT_GRID = {
   nameLabel: { right: 1243, baseline: 372, text: 'اسم المريض:', targetWidth: 90 },
   referrerLabel: { right: 1243, baseline: 442, text: 'الطبيب المرسل:', targetWidth: 108 },
   labelSizePt: 13,
-  valueSizePt: 13,
+  valueSizePt: ENTRY_SIZE_PT,
   valuePadding: 12,
 } as const;
 
@@ -161,7 +162,7 @@ export const PARAMETER_TABLE = {
   borderWeight: 1,
   labelSizePt: 11.5,
   /** Type size of a captured value; the cell shrinks it if it would overflow. */
-  valueSizePt: 13,
+  valueSizePt: ENTRY_SIZE_PT,
   labelPadding: 14,
   /** Print order of the sheet: [left column, right column] per row. */
   layout: [

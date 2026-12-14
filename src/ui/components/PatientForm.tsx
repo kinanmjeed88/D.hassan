@@ -83,6 +83,7 @@ function Field({
       <input
         dir="auto"
         id={id}
+        style={id === 'patient-age' ? { textAlign: 'right' } : undefined}
         type={type}
         value={value}
         inputMode={inputMode}

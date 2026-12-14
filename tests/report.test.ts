@@ -109,9 +109,9 @@ describe('validateReport', () => {
 });
 
 describe('editor presentation', () => {
-  it('defaults a new report to the page image', () => {
+  it('defaults a new report to the editable sheet', () => {
     const report = createEmptyReport();
-    expect(report.mode).toBe('preview');
+    expect(report.mode).toBe('sheet');
     expect(report.boxHeights).toBeNull();
   });
 
@@ -132,11 +132,12 @@ describe('editor presentation', () => {
     expect(parsed!.mode).toBe('sheet');
   });
 
-  it('falls back to the image for unknown or missing values', () => {
-    expect(parseReport({ ...createEmptyReport(), mode: 'weird' })!.mode).toBe('preview');
+  it('opens legacy and unknown modes on the editable sheet', () => {
+    expect(parseReport({ ...createEmptyReport(), mode: 'preview' })!.mode).toBe('sheet');
+    expect(parseReport({ ...createEmptyReport(), mode: 'weird' })!.mode).toBe('sheet');
     const legacy = { ...createEmptyReport() } as Record<string, unknown>;
     delete legacy['mode'];
-    expect(parseReport(legacy)!.mode).toBe('preview');
+    expect(parseReport(legacy)!.mode).toBe('sheet');
   });
 
   it('ignores partial box heights', () => {

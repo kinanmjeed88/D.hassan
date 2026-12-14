@@ -82,7 +82,7 @@ export const STRINGS: Dictionary = {
   openFolder: { en: 'Open folder', ar: 'فتح المجلد' },
   documentTitle: { en: 'Echocardiography report', ar: 'تقرير تخطيط صدى القلب' },
   fillMode: { en: 'Fill mode', ar: 'طريقة الملء' },
-  modePreview: { en: 'Page image', ar: 'صورة الصفحة' },
+
   modeSheet: { en: 'Fill on page', ar: 'الكتابة على الصفحة' },
   modeForm: { en: 'Form only', ar: 'النموذج فقط' },
   boxHeight: { en: 'Height', ar: 'الارتفاع' },

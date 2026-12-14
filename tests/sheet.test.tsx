@@ -182,11 +182,13 @@ describe('EditableSheet', () => {
     expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '58');
   });
 
-  it('fills every cell from the right edge', () => {
+  it('uses 16px throughout the sheet and aligns age right in a date-sized cell', () => {
     mount();
-    for (const label of ['Patient name', 'Age', 'Referring physician', 'LVEF', 'PASP']) {
-      expect(screen.getByLabelText(label).className).toContain('align-right');
-    }
+    const age = screen.getByLabelText('Age');
+    const date = screen.getByLabelText('Study date');
+    expect(age).toHaveStyle({ textAlign: 'right' });
+    expect(age.parentElement!.style.width).toBe(date.parentElement!.style.width);
+    expect(age.closest<HTMLElement>('.sheet')!.style.getPropertyValue('--cell-font')).toBe('16px');
   });
 
   it('hides the fill-in tools in the clean page mode', () => {

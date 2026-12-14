@@ -11,7 +11,7 @@ import {
   type HotspotKey,
   type ResizableBoxKey,
 } from '@/core/template/hotspots';
-import { RESIZE, TEMPLATE_WIDTH } from '@/core/template/geometry';
+import { ENTRY_SIZE_PT, RESIZE, TEMPLATE_WIDTH } from '@/core/template/geometry';
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
 import type { Language } from '@/ui/i18n';
 
@@ -67,16 +67,13 @@ export function SheetCanvas({
         ...report,
         // Blanking the text the inputs already show keeps the page free of
         // double-printed values while it is being edited.
-        patient: paintCellValues
-          ? report.patient
-          : { ...report.patient, name: '', age: '', studyDate: '', referredBy: '' },
         findings: paintCellValues
           ? report.findings
           : report.findings.map((finding) => ({ ...finding, value: '' })),
         reportText: paintNarrative ? narrative.report : '',
         conclusion: paintNarrative ? narrative.conclusion : '',
       },
-      { boxHeights, clinic },
+      { boxHeights, clinic, hidePatientValues: !paintCellValues },
     );
     canvas.width = layout.width;
     canvas.height = layout.height;
@@ -148,29 +145,17 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
 
   const pageRef = useRef<HTMLDivElement | null>(null);
   const dragState = useRef<{ key: ResizableBoxKey; startY: number; startHeight: number } | null>(null);
-  const [scale, setScale] = useState(1);
+
   const [dragging, setDragging] = useState<ResizableBoxKey | null>(null);
 
   const findings = useMemo(
     () => new Map(report.findings.map((finding) => [finding.fieldId, finding.value])),
     [report.findings],
   );
-  const hotspots = useMemo(() => templateHotspots({ boxHeights }), [boxHeights]);
-
-  // Keep the overlay aligned with the sheet at every container width.
-  useEffect(() => {
-    const page = pageRef.current;
-    if (!page) return;
-    const measure = (): void => {
-      const width = page.getBoundingClientRect().width;
-      if (width > 0) setScale(width / TEMPLATE_WIDTH);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(page);
-    return () => observer.disconnect();
-  }, []);
+  const hotspots = useMemo(
+    () => templateHotspots({ boxHeights, studyDate: report.patient.studyDate }),
+    [boxHeights, report.patient.studyDate],
+  );
 
   // ------------------------------------------------------------- resizing
   const startDrag = useCallback(
@@ -230,29 +215,6 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
   // construction (`hotspotValue` is the same helper the painter uses).
   const cellValue = (key: HotspotKey): string => hotspotValue(key, report.patient, findings);
 
-  /**
-   * Cell geometry, in page percentages.
-   *
-   * The font size follows the painted one (`fontSizePx × scale`), and the box is
-   * bottom-aligned to the row so the caret sits on the printed baseline instead
-   * of floating in the middle of the cell.
-   */
-  const cellStyle = (
-    box: {
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-    },
-    fontSizePx: number,
-  ): SheetVars => ({
-    left: `${(box.x / TEMPLATE_WIDTH) * 100}%`,
-    top: `${(box.y / hotspots.pageHeight) * 100}%`,
-    width: `${(box.width / TEMPLATE_WIDTH) * 100}%`,
-    height: `${(box.height / hotspots.pageHeight) * 100}%`,
-    '--cell-font': `${Math.max(9, fontSizePx * scale)}px`,
-  });
-
   const textStyle = (box: { x: number; y: number; width: number; height: number }): SheetVars => ({
     left: `${(box.x / TEMPLATE_WIDTH) * 100}%`,
     top: `${(box.y / hotspots.pageHeight) * 100}%`,
@@ -265,7 +227,12 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
       ref={pageRef}
       className={`sheet${dragging ? ' is-resizing' : ''}`}
       data-page-size="a4"
-      style={{ aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}` }}
+      style={
+        {
+          '--cell-font': `${ENTRY_SIZE_PT}px`,
+          aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}`,
+        } as SheetVars
+      }
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
@@ -283,11 +250,12 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         const value = cellValue(cell.key);
         const showUnit = cell.unit && value.trim() && !value.trimEnd().endsWith(cell.unit);
         return (
-          <div key={cell.key} className="sheet-entry" style={cellStyle(cell.box, cell.fontSizePx)}>
+          <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
             <input
               className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
               value={value}
               aria-label={cell.label}
+              style={cell.key === 'patient.age' ? { textAlign: 'right' } : undefined}
               inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
               // `dir="auto"` lets the browser derive the paragraph direction from the
               // first strong character, so Arabic, Latin and digits all behave the

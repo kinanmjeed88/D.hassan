@@ -26,9 +26,12 @@ describe('templateHotspots — cells', () => {
 
   it('places the age box in the upper-left value table', () => {
     const age = cells.find((cell) => cell.key === 'patient.age')!;
-    expect(age.box.x).toBe(PATIENT_GRID.leftBox.x);
+    expect(age.box.x + age.box.width).toBe(PATIENT_GRID.leftBox.x + PATIENT_GRID.leftBox.width);
     expect(age.box.y).toBe(PATIENT_GRID.top);
-    expect(age.box.width).toBe(PATIENT_GRID.leftBox.width);
+    expect(age.box.width).toBeLessThanOrEqual(PATIENT_GRID.leftBox.width);
+    const dated = templateHotspots({ studyDate: '2026-03-14' }).cells;
+    expect(dated[0]!.box.width).toBe(dated[1]!.box.width);
+    expect(dated[0]!.box.width).toBeLessThan(age.box.width);
   });
 
   it('places the name box in the upper-right value table', () => {

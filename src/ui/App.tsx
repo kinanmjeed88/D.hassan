@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildPanel } from '@/core/panel';
-import { hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
+import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
@@ -18,13 +18,8 @@ type View = 'archive' | 'editor' | 'settings';
 
 /** Nav label for each presentation mode of the editor. */
 function modeLabel(mode: EditorMode, language: 'en' | 'ar'): string {
-  if (mode === 'sheet') return t('modeSheet', language);
-  if (mode === 'form') return t('modeForm', language);
-  return t('modePreview', language);
+  return t(mode === 'sheet' ? 'modeSheet' : 'modeForm', language);
 }
-
-/** The three modes in the order they appear in the action bar. */
-const EDITOR_MODES: readonly EditorMode[] = ['preview', 'sheet', 'form'];
 
 const DEFAULT_BOX_HEIGHTS: BoxHeights = {
   report: NARRATIVE_BOXES.report.height,
@@ -40,7 +35,7 @@ export function App(): JSX.Element {
 
   const report = state.activeReport;
   const reportId = report?.id;
-  const mode: EditorMode = report?.mode ?? 'preview';
+  const mode: EditorMode = report?.mode ?? 'sheet';
   const boxHeights: BoxHeights = report?.boxHeights ?? DEFAULT_BOX_HEIGHTS;
 
   useEffect(() => {
@@ -273,13 +268,6 @@ export function App(): JSX.Element {
             />
 
             <div className={`editor-grid mode-${mode}`}>
-              {mode === 'preview' ? (
-                // Default presentation: the page alone, full width, nothing else.
-                <div className="editor-page">
-                  <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
-                </div>
-              ) : null}
-
               {mode === 'sheet' ? (
                 <div className="editor-page">
                   <EditableSheet

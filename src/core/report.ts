@@ -7,14 +7,13 @@ export const SCHEMA_VERSION = 2;
 
 /**
  * How the report is presented in the editor.
- *  - `preview` : the printed page as an image, nothing else (default).
  *  - `sheet`   : type directly onto the printed page, with the fill-in tools.
  *  - `form`    : the labelled form workspace, page shown read-only beside it.
  */
-export type EditorMode = 'preview' | 'sheet' | 'form';
+export type EditorMode = 'sheet' | 'form';
 
-/** Modes accepted from untrusted input; anything else becomes `preview`. */
-const EDITOR_MODES: readonly EditorMode[] = ['preview', 'sheet', 'form'];
+/** Modes accepted from untrusted input; anything else becomes `sheet`. */
+export const EDITOR_MODES: readonly EditorMode[] = ['sheet', 'form'];
 
 export function isEditorMode(value: unknown): value is EditorMode {
   return typeof value === 'string' && (EDITOR_MODES as readonly string[]).includes(value);
@@ -89,7 +88,7 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
   return {
     id: newReportId(),
     schemaVersion: SCHEMA_VERSION,
-    mode: 'preview',
+    mode: 'sheet',
     boxHeights: null,
     patient: emptyPatient(now),
     filterId: DEFAULT_FILTER_ID,
@@ -194,9 +193,8 @@ export function parseReport(input: unknown): EchoReport | null {
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
-    // Reports saved before the image-first editor have no `mode`; they open in
-    // the default presentation and nothing about their content changes.
-    mode: isEditorMode(record['mode']) ? record['mode'] : 'preview',
+    // Legacy preview reports open directly on the editable sheet.
+    mode: isEditorMode(record['mode']) ? record['mode'] : 'sheet',
     boxHeights: parseBoxHeights(record['boxHeights']),
     patient: {
       name: asString(patient['name']),

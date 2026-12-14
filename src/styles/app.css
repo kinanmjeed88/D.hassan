@@ -750,28 +750,26 @@ textarea {
 
 /*
  * Presentation modes.
- *  - `mode-preview`: the printed page alone, centred, at the width of the
- *    column it shares with the page frame (nothing else is rendered).
  *  - `mode-sheet`: the editable page alone.
  *  - `mode-form`: the labelled form beside the read-only page.
  */
-.editor-grid.mode-preview,
 .editor-grid.mode-sheet {
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
 }
 
-.editor-grid.mode-preview .editor-page,
 .editor-grid.mode-sheet .editor-page {
   width: 100%;
   max-width: 900px;
   min-width: 0;
+  overflow-x: auto;
 }
 
-.editor-grid.mode-preview .sheet {
-  cursor: default;
+@media screen {
+  .editor-page .sheet {
+    min-width: 800px;
+  }
 }
-
 .editor-form {
   display: flex;
   flex-direction: column;
@@ -1554,14 +1552,7 @@ textarea[dir='auto'] {
   height: 100%;
 }
 
-/*
- * One editable cell.
- *
- * `--cell-font` carries the *painted* size (template px × the current display
- * scale) and `--cell-align` the entry side, so the typed glyphs land exactly
- * where the printed ones would. The cell is bottom-aligned to the printed
- * baseline with a 1.12 line box, which keeps the caret on that baseline.
- */
+/* Keep typing at 16px even on narrow screens; scroll the page instead of shrinking the text. */
 .sheet-entry {
   position: absolute;
   display: flex;
@@ -1619,7 +1610,7 @@ textarea[dir='auto'] {
 
 .sheet-cell[type='date'] {
   font-family: var(--font-ui);
-  font-size: calc(var(--cell-font, 14px) * 0.82) !important;
+  font-variant-numeric: tabular-nums;
   padding: 0 4px;
 }
 
@@ -1636,7 +1627,7 @@ textarea[dir='auto'] {
   overflow: auto;
   overscroll-behavior: contain;
   line-height: 1.5;
-  font-size: clamp(9px, 1.5vw, 16px);
+  font-size: var(--cell-font, 16px);
   text-align: start;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
