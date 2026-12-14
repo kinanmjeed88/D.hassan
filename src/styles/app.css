@@ -762,12 +762,28 @@ textarea {
   width: 100%;
   max-width: 900px;
   min-width: 0;
-  overflow-x: auto;
+  max-width: min(
+    900px,
+    calc((100svh - var(--shell-top) - var(--actions-h) - 44px - var(--safe-bottom)) * 210 / 297)
+  );
 }
-
-@media screen {
-  .editor-page .sheet {
-    min-width: 800px;
+.sheet-frame {
+  width: 100%;
+  position: relative;
+  overflow: clip;
+}
+.sheet-frame .sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  width: var(--paper-width, 100%);
+  transform: scale(var(--paper-scale, 1));
+}
+@media print {
+  .sheet-frame .sheet {
+    width: 100%;
+    transform: none;
   }
 }
 .editor-form {
@@ -1552,7 +1568,7 @@ textarea[dir='auto'] {
   height: 100%;
 }
 
-/* Keep typing at 16px even on narrow screens; scroll the page instead of shrinking the text. */
+/* Entries and paper scale together, without changing the document font. */
 .sheet-entry {
   position: absolute;
   display: flex;

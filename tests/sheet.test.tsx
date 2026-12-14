@@ -245,3 +245,33 @@ it('renders patient data only in inputs and shows measurement suffixes', () => {
     get.mockRestore();
   }
 });
+it('fits the whole A4 sheet to phone width and keeps the 16px authoring font on resize', () => {
+  let resize!: (width: number) => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = (width) =>
+          callback([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    mount();
+    const frame = document.querySelector<HTMLElement>('.sheet-frame')!;
+    const sheet = frame.querySelector<HTMLElement>('.sheet')!;
+    expect(frame.style.aspectRatio).toBe(`${TEMPLATE_WIDTH} / ${TEMPLATE_HEIGHT}`);
+    for (const width of [320, 390, 768, 360]) {
+      resize(width);
+      expect(
+        parseFloat(frame.style.getPropertyValue('--paper-width')) *
+          Number(frame.style.getPropertyValue('--paper-scale')),
+      ).toBeCloseTo(width);
+      expect(sheet.style.getPropertyValue('--cell-font')).toBe('16px');
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

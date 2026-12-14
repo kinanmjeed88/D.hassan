@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EchoReport } from '@/core/report';
 import type { ClinicProfile } from '@/core/clinic';
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
@@ -143,6 +143,25 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     onNarrativeChange,
   } = props;
 
+  const frameRef = useRef<HTMLDivElement>(null);
+  // Scale the whole authoring surface, not individual controls. The wrapper
+  // reserves only the displayed A4 area, including in RTL layouts.
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || typeof ResizeObserver === 'undefined') return;
+    const paperWidth = 900;
+    const fit = (width: number) => {
+      if (width <= 0) return;
+      frame.style.setProperty('--paper-width', `${paperWidth}px`);
+      frame.style.setProperty('--paper-scale', String(width / paperWidth));
+    };
+    fit(frame.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) fit(entry.contentRect.width);
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, []);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const dragState = useRef<{ key: ResizableBoxKey; startY: number; startHeight: number } | null>(null);
 
@@ -224,106 +243,112 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
 
   return (
     <div
-      ref={pageRef}
-      className={`sheet${dragging ? ' is-resizing' : ''}`}
-      data-page-size="a4"
-      style={
-        {
-          '--cell-font': `${ENTRY_SIZE_PT}px`,
-          aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}`,
-        } as SheetVars
-      }
-      onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
+      className="sheet-frame"
+      ref={frameRef}
+      style={{ aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}` }}
     >
-      <SheetCanvas
-        report={report}
-        boxHeights={boxHeights}
-        narrative={narrative}
-        clinic={clinic ?? DEFAULT_CLINIC_PROFILE}
-        paintCellValues={false}
-        paintNarrative={false}
-      />
+      <div
+        ref={pageRef}
+        className={`sheet${dragging ? ' is-resizing' : ''}`}
+        data-page-size="a4"
+        style={
+          {
+            '--cell-font': `${ENTRY_SIZE_PT}px`,
+            aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}`,
+          } as SheetVars
+        }
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <SheetCanvas
+          report={report}
+          boxHeights={boxHeights}
+          narrative={narrative}
+          clinic={clinic ?? DEFAULT_CLINIC_PROFILE}
+          paintCellValues={false}
+          paintNarrative={false}
+        />
 
-      {hotspots.cells.map((cell) => {
-        const value = cellValue(cell.key);
-        const showUnit = cell.unit && value.trim() && !value.trimEnd().endsWith(cell.unit);
-        return (
-          <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
-            <input
-              className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
-              value={value}
-              aria-label={cell.label}
-              style={cell.key === 'patient.age' ? { textAlign: 'right' } : undefined}
-              inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
-              // `dir="auto"` lets the browser derive the paragraph direction from the
-              // first strong character, so Arabic, Latin and digits all behave the
-              // same way as the printed sheet instead of being forced LTR.
-              dir="auto"
-              data-kind={cell.kind}
-              // Keep the ISO date intact across editor modes.
-              type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
-              onChange={(event) => setCell(cell.key, event.target.value)}
-            />
-            {showUnit && <span dir="ltr">{cell.unit}</span>}
-          </div>
-        );
-      })}
-
-      <textarea
-        className="sheet-cell sheet-text"
-        style={textStyle(hotspots.boxes.report)}
-        value={narrative.report}
-        onChange={(event) => onNarrativeChange({ report: event.target.value })}
-        aria-label={language === 'ar' ? 'التقرير' : 'Report'}
-        dir="auto"
-        placeholder={language === 'ar' ? 'اكتب التقرير هنا…' : 'Type the report here…'}
-      />
-
-      <textarea
-        className="sheet-cell sheet-text"
-        style={textStyle(hotspots.boxes.conclusion)}
-        value={narrative.conclusion}
-        onChange={(event) => onNarrativeChange({ conclusion: event.target.value })}
-        aria-label={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
-        dir="auto"
-        placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
-      />
-
-      {chrome
-        ? hotspots.handles.map((handle) => (
-            <div
-              key={handle.key}
-              className={`sheet-resize${dragging === handle.key ? ' is-active' : ''}`}
-              style={{
-                left: `${(handle.box.x / TEMPLATE_WIDTH) * 100}%`,
-                top: `${((handle.box.y + RESIZE.handleHeight / 2) / hotspots.pageHeight) * 100}%`,
-                width: `${(handle.box.width / TEMPLATE_WIDTH) * 100}%`,
-              }}
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label={
-                language === 'ar'
-                  ? `تغيير ارتفاع ${handle.key === 'report' ? 'التقرير' : 'الاستنتاج'}`
-                  : `Resize ${handle.key} area`
-              }
-              aria-valuenow={Math.round(handle.height)}
-              aria-valuemin={handle.minHeight}
-              aria-valuemax={handle.maxHeight}
-              tabIndex={0}
-              onPointerDown={(event) => startDrag(handle.key, event)}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-                event.preventDefault();
-                const step = event.shiftKey ? RESIZE.pageStep : RESIZE.step;
-                nudge(handle.key, event.key === 'ArrowDown' ? step : -step);
-              }}
-            >
-              <span className="sheet-resize-grip" aria-hidden="true" />
+        {hotspots.cells.map((cell) => {
+          const value = cellValue(cell.key);
+          const showUnit = cell.unit && value.trim() && !value.trimEnd().endsWith(cell.unit);
+          return (
+            <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
+              <input
+                className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
+                value={value}
+                aria-label={cell.label}
+                style={cell.key === 'patient.age' ? { textAlign: 'right' } : undefined}
+                inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
+                // `dir="auto"` lets the browser derive the paragraph direction from the
+                // first strong character, so Arabic, Latin and digits all behave the
+                // same way as the printed sheet instead of being forced LTR.
+                dir="auto"
+                data-kind={cell.kind}
+                // Keep the ISO date intact across editor modes.
+                type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
+                onChange={(event) => setCell(cell.key, event.target.value)}
+              />
+              {showUnit && <span dir="ltr">{cell.unit}</span>}
             </div>
-          ))
-        : null}
+          );
+        })}
+
+        <textarea
+          className="sheet-cell sheet-text"
+          style={textStyle(hotspots.boxes.report)}
+          value={narrative.report}
+          onChange={(event) => onNarrativeChange({ report: event.target.value })}
+          aria-label={language === 'ar' ? 'التقرير' : 'Report'}
+          dir="auto"
+          placeholder={language === 'ar' ? 'اكتب التقرير هنا…' : 'Type the report here…'}
+        />
+
+        <textarea
+          className="sheet-cell sheet-text"
+          style={textStyle(hotspots.boxes.conclusion)}
+          value={narrative.conclusion}
+          onChange={(event) => onNarrativeChange({ conclusion: event.target.value })}
+          aria-label={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
+          dir="auto"
+          placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
+        />
+
+        {chrome
+          ? hotspots.handles.map((handle) => (
+              <div
+                key={handle.key}
+                className={`sheet-resize${dragging === handle.key ? ' is-active' : ''}`}
+                style={{
+                  left: `${(handle.box.x / TEMPLATE_WIDTH) * 100}%`,
+                  top: `${((handle.box.y + RESIZE.handleHeight / 2) / hotspots.pageHeight) * 100}%`,
+                  width: `${(handle.box.width / TEMPLATE_WIDTH) * 100}%`,
+                }}
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label={
+                  language === 'ar'
+                    ? `تغيير ارتفاع ${handle.key === 'report' ? 'التقرير' : 'الاستنتاج'}`
+                    : `Resize ${handle.key} area`
+                }
+                aria-valuenow={Math.round(handle.height)}
+                aria-valuemin={handle.minHeight}
+                aria-valuemax={handle.maxHeight}
+                tabIndex={0}
+                onPointerDown={(event) => startDrag(handle.key, event)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  const step = event.shiftKey ? RESIZE.pageStep : RESIZE.step;
+                  nudge(handle.key, event.key === 'ArrowDown' ? step : -step);
+                }}
+              >
+                <span className="sheet-resize-grip" aria-hidden="true" />
+              </div>
+            ))
+          : null}
+      </div>
     </div>
   );
 }
