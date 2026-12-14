@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   clampBoxHeight,
   hotspotValue,
+  resizeBoxes,
   screenDeltaToAuthor,
   templateHotspots,
 } from '@/core/template/hotspots';
 import {
+  FOOTER,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
   PATIENT_GRID,
@@ -91,19 +93,34 @@ describe('templateHotspots — resize handles', () => {
     );
   });
 
-  it('grows the page and pushes the conclusion down when the report box grows', () => {
+  it('pushes the conclusion down while the page stays A4 when the report box grows', () => {
     const base = templateHotspots();
-    const taller = templateHotspots({ boxHeights: { report: NARRATIVE_BOXES.report.height + 260 } });
-    expect(taller.boxes.report.height).toBe(NARRATIVE_BOXES.report.height + 260);
-    expect(taller.boxes.conclusion.y).toBe(base.boxes.conclusion.y + 260);
-    expect(taller.pageHeight).toBe(base.pageHeight + 260);
+    const bigger = templateHotspots({ boxHeights: { report: NARRATIVE_BOXES.report.height + 100 } });
+    expect(bigger.boxes.report.height).toBe(NARRATIVE_BOXES.report.height + 100);
+    expect(bigger.boxes.conclusion.y).toBe(base.boxes.conclusion.y + 100);
+    // The page is A4, always.
+    expect(bigger.pageHeight).toBe(TEMPLATE_HEIGHT);
+    expect(base.pageHeight).toBe(TEMPLATE_HEIGHT);
   });
 
-  it('grows the page when the conclusion box grows', () => {
-    const base = templateHotspots();
-    const taller = templateHotspots({ boxHeights: { conclusion: NARRATIVE_BOXES.conclusion.height + 130 } });
-    expect(taller.pageHeight).toBe(base.pageHeight + 130);
-    expect(taller.boxes.report.y).toBe(base.boxes.report.y);
+  it('caps the report box at the paper left by the other box', () => {
+    // Growing the report by 260 px would need 260 px of paper that A4 does not
+    // have, so the request is fitted instead of spilling onto a second page.
+    const huge = templateHotspots({ boxHeights: { report: NARRATIVE_BOXES.report.height + 260 } });
+    expect(huge.boxes.report.height).toBeLessThan(NARRATIVE_BOXES.report.height + 260);
+    expect(huge.boxes.report.height).toBe(RESIZE.maxHeight);
+    expect(huge.pageHeight).toBe(TEMPLATE_HEIGHT);
+  });
+
+  it('shrinks the report to fit a grown conclusion instead of growing the page', () => {
+    const taller = templateHotspots({
+      boxHeights: { conclusion: NARRATIVE_BOXES.conclusion.height + 100 },
+    });
+    expect(taller.pageHeight).toBe(TEMPLATE_HEIGHT);
+    expect(taller.boxes.report.y).toBe(NARRATIVE_BOXES.report.y);
+    expect(taller.boxes.conclusion.height).toBe(NARRATIVE_BOXES.conclusion.height + 100);
+    expect(taller.boxes.report.height).toBeLessThan(NARRATIVE_BOXES.report.height);
+    expect(taller.boxes.report.height).toBeGreaterThanOrEqual(RESIZE.minHeight);
   });
 
   it('never shrinks below the template page', () => {
@@ -111,11 +128,54 @@ describe('templateHotspots — resize handles', () => {
     expect(tiny.pageHeight).toBe(TEMPLATE_HEIGHT);
   });
 
+  it('never lets a box reach the signature band', () => {
+    const huge = templateHotspots({
+      boxHeights: { report: RESIZE.maxHeight * 4, conclusion: RESIZE.maxHeight * 4 },
+    });
+    const bottom = huge.boxes.conclusion.y + huge.boxes.conclusion.height;
+    expect(bottom).toBeLessThanOrEqual(FOOTER.top);
+    expect(huge.pageHeight).toBe(TEMPLATE_HEIGHT);
+  });
+
+  it('publishes a per-box ceiling that keeps the page A4', () => {
+    for (const handle of templateHotspots().handles) {
+      expect(handle.maxHeight).toBeGreaterThanOrEqual(handle.minHeight);
+      const stretched = templateHotspots({ boxHeights: { [handle.key]: handle.maxHeight } });
+      const bottom = stretched.boxes.report.y + stretched.boxes.report.height;
+      expect(stretched.boxes.conclusion.y).toBeGreaterThanOrEqual(bottom);
+      expect(stretched.boxes.conclusion.y + stretched.boxes.conclusion.height).toBeLessThanOrEqual(
+        FOOTER.top,
+      );
+    }
+  });
+
   it('keeps the conclusion below the report box at every size', () => {
     for (const height of [80, 200, 552, 900, 1600]) {
       const { boxes } = templateHotspots({ boxHeights: { report: height } });
       expect(boxes.conclusion.y).toBeGreaterThanOrEqual(boxes.report.y + boxes.report.height);
     }
+  });
+});
+
+describe('resizeBoxes', () => {
+  it('keeps both boxes inside the A4 sheet', () => {
+    const grown = resizeBoxes(
+      { report: NARRATIVE_BOXES.report.height, conclusion: NARRATIVE_BOXES.conclusion.height },
+      'report',
+      RESIZE.maxHeight * 3,
+    );
+    expect(grown.report).toBeLessThanOrEqual(RESIZE.maxHeight);
+    expect(grown.report + grown.conclusion).toBeLessThanOrEqual(FOOTER.top - NARRATIVE_BOXES.report.y);
+  });
+
+  it('yields space from the other box when the conclusion grows', () => {
+    const next = resizeBoxes(
+      { report: NARRATIVE_BOXES.report.height, conclusion: NARRATIVE_BOXES.conclusion.height },
+      'conclusion',
+      NARRATIVE_BOXES.conclusion.height + 200,
+    );
+    expect(next.conclusion).toBe(NARRATIVE_BOXES.conclusion.height + 200);
+    expect(next.report).toBeLessThan(NARRATIVE_BOXES.report.height);
   });
 });
 

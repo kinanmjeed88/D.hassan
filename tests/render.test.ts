@@ -23,6 +23,7 @@ import {
   PARAMETER_TABLE,
   PATIENT_GRID,
   SECTION_HEADINGS,
+  FOOTER,
   TEMPLATE_HEIGHT,
   TEMPLATE_WIDTH,
   pageHeight,
@@ -131,17 +132,26 @@ describe('template geometry', () => {
     expect(pxToMm(661)).toBeCloseTo(100, 0);
   });
 
-  it('grows the page when a box is stretched', () => {
+  it('keeps the page at A4 whatever the box heights are', () => {
     const base = pageHeight({
       report: NARRATIVE_BOXES.report.height,
       conclusion: NARRATIVE_BOXES.conclusion.height,
     });
-    const taller = pageHeight({
-      report: NARRATIVE_BOXES.report.height + 200,
-      conclusion: NARRATIVE_BOXES.conclusion.height,
-    });
     expect(base).toBe(TEMPLATE_HEIGHT);
-    expect(taller).toBe(TEMPLATE_HEIGHT + 200);
+    expect(pageHeight({ report: NARRATIVE_BOXES.report.height + 200, conclusion: 400 })).toBe(
+      TEMPLATE_HEIGHT,
+    );
+    expect(pageHeight({ report: 80, conclusion: 80 })).toBe(TEMPLATE_HEIGHT);
+
+    const layout = templateLayout(
+      { ...createEmptyReport(), reportText: 'x' },
+      {
+        boxHeights: { report: NARRATIVE_BOXES.report.height + 600 },
+      },
+    );
+    expect(layout.height).toBe(TEMPLATE_HEIGHT);
+    // A stretched box is fitted, never allowed to cross the signature band.
+    expect(layout.contentBottom).toBeLessThanOrEqual(FOOTER.top);
   });
 });
 
@@ -187,11 +197,12 @@ describe('templateLayout', () => {
   });
 
   it('never prints a ruled write-on line inside a value cell', () => {
-    // The blank sheet carries only the structural rules: the header rule and the
-    // table's frame/row/column rules — nine lines in total.
+    // The blank sheet carries only the structural rules: the header rule, the
+    // table's frame/row/column rules and the footer's separating rule — ten in
+    // total. Not a single rule lives inside a value cell.
     const lines = templateLayout(createEmptyReport()).blocks.filter((block) => block.kind === 'line');
-    // Header rule + 3 inner row rules + 5 inner column rules.
-    expect(lines).toHaveLength(1 + 3 + 5);
+    // Header rule + 3 inner row rules + 5 inner column rules + 1 footer rule.
+    expect(lines).toHaveLength(1 + 3 + 5 + 1);
 
     // A filled sheet adds no rule either.
     const filled = templateLayout(sheetReport()).blocks.filter((block) => block.kind === 'line');
@@ -321,10 +332,12 @@ describe('templateLayout', () => {
   it('shifts the conclusion down when the report box grows', () => {
     const normal = templateLayout(sheetReport());
     const stretched = templateLayout(sheetReport(), {
-      boxHeights: { report: NARRATIVE_BOXES.report.height + 300 },
+      boxHeights: { report: NARRATIVE_BOXES.report.height + 100 },
     });
-    expect(stretched.boxes.conclusion.y).toBe(normal.boxes.conclusion.y + 300);
-    expect(stretched.height).toBeGreaterThan(normal.height);
+    expect(stretched.boxes.conclusion.y).toBe(normal.boxes.conclusion.y + 100);
+    // The page is still exactly one A4 sheet.
+    expect(stretched.height).toBe(normal.height);
+    expect(stretched.height).toBe(TEMPLATE_HEIGHT);
   });
 
   it('never emits NaN geometry', () => {

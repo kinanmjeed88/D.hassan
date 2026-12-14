@@ -19,15 +19,20 @@ import type { EchoReport } from '@/core/report';
 import { fieldById } from '@/data/fields';
 import {
   BOX_BORDER_WEIGHT,
+  fitBoxesToPage,
+  FOOTER,
+  FOOTER_SIGNATURE_GAP,
   HEADER,
   HEADER_RULE,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
   PATIENT_GRID,
   SECTION_HEADINGS,
+  stampBox,
+  STAMP_LABEL,
   pxToPt,
 } from '@/core/template/geometry';
-import { formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
+import { fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
 import { printedLabel } from '@/core/template/hotspots';
 
 /**
@@ -65,8 +70,15 @@ const LOGO_BOX_PX = { width: 300, height: 100 } as const;
 
 /** Builds the `docx` document description for a report. */
 export function buildReportDocx(report: EchoReport, options: DocxOptions = {}): Document {
-  const reportHeight = options.boxHeights?.report ?? NARRATIVE_BOXES.report.height;
-  const conclusionHeight = options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height;
+  // The Word page is A4 as well: box heights are fitted to the sheet so the
+  // document can never spill onto a second page.
+  const requested = {
+    report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
+    conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
+  };
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const reportHeight = fitted.report;
+  const conclusionHeight = fitted.conclusion;
   return new Document({
     creator: `${clinicProfile(options).doctorTitle} ${clinicProfile(options).doctorName}`,
     title: `${clinicProfile(options).reportTitle} — ${report.patient.name}`,
@@ -144,8 +156,119 @@ function buildBody(
   children.push(narrativeBox(report.reportText, reportHeight));
   children.push(heading(SECTION_HEADINGS.conclusion.text));
   children.push(narrativeBox(report.conclusion, conclusionHeight));
+  children.push(...signatureBand(clinic));
 
   return children;
+}
+
+/**
+ * Signature band at the foot of the page: a rule, the doctor's name and an
+ * empty framed box for the stamp.
+ *
+ * The layout mirrors the canvas: the stamp frame is `FOOTER.stamp` wide on the
+ * right, and the name is right-aligned in the space left of it.
+ */
+function signatureBand(clinic: ClinicProfile): Child[] {
+  const { nameSizePt, stampLabelSizePt, ruleWeight } = FOOTER;
+  const frame = stampBox();
+  const nameWidthPx = frame.x - FOOTER_SIGNATURE_GAP - NARRATIVE_BOXES.conclusion.x;
+  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
+  const border = {
+    style: BorderStyle.SINGLE,
+    size: Math.max(2, Math.round((FOOTER.stamp.weight / DPI) * 72 * 2)),
+    color: '111111',
+  };
+
+  return [
+    // Separating rule: a one-row table with only its top border visible keeps
+    // the exact width of the narrative boxes.
+    new Table({
+      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
+      columnWidths: [twips(NARRATIVE_BOXES.conclusion.width)],
+      layout: TableLayoutType.FIXED,
+      rows: [
+        new TableRow({
+          height: { value: twips(Math.max(ruleWeight * 2, 8)), rule: 'exact' },
+          children: [
+            new TableCell({
+              borders: {
+                top: { ...border, size: Math.max(1, Math.round((ruleWeight / DPI) * 72 * 2)) },
+                bottom: TRANSPARENT,
+                left: TRANSPARENT,
+                right: TRANSPARENT,
+              },
+              children: [new Paragraph({ children: [new TextRun({ text: '', size: 2 })] })],
+            }),
+          ],
+        }),
+      ],
+    }),
+
+    new Table({
+      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
+      columnWidths: [twips(nameWidthPx), twips(frame.width)],
+      layout: TableLayoutType.FIXED,
+      borders: {
+        top: TRANSPARENT,
+        bottom: TRANSPARENT,
+        left: TRANSPARENT,
+        right: TRANSPARENT,
+        insideHorizontal: TRANSPARENT,
+        insideVertical: TRANSPARENT,
+      },
+      rows: [
+        new TableRow({
+          height: { value: twips(frame.height), rule: 'atLeast' },
+          children: [
+            // Doctor's name, vertically centred against the stamp box.
+            new TableCell({
+              borders: {
+                top: TRANSPARENT,
+                bottom: TRANSPARENT,
+                left: TRANSPARENT,
+                right: TRANSPARENT,
+              },
+              verticalAlign: VerticalAlign.CENTER,
+              margins: { top: 0, bottom: 0, left: 0, right: 120 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  children: [
+                    new TextRun({
+                      text: signature,
+                      font: FONT,
+                      size: Math.round(nameSizePt * 2),
+                      rightToLeft: /[\u0600-\u06FF]/.test(signature),
+                    }),
+                  ],
+                }),
+              ],
+            }),
+            // The stamp frame is intentionally empty: it is stamped by hand.
+            new TableCell({
+              borders: { top: border, bottom: border, left: border, right: border },
+              verticalAlign: VerticalAlign.BOTTOM,
+              margins: { top: 60, bottom: 60, left: 60, right: 60 },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  children: [
+                    new TextRun({
+                      text: STAMP_LABEL,
+                      font: FONT,
+                      size: Math.round(stampLabelSizePt * 2),
+                      color: '888888',
+                      rightToLeft: true,
+                    }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  ];
 }
 
 // ------------------------------------------------------------------ header

@@ -14,7 +14,7 @@ import {
   ARABIC_STACK,
   BOX_BORDER_WEIGHT,
   BOX_GAP,
-  PAGE_TAIL,
+  FOOTER,
   HEADER,
   HEADER_LOGO,
   HEADER_RULE,
@@ -25,9 +25,14 @@ import {
   RULE_THIN,
   SECTION_HEADINGS,
   SERIF_STACK,
-  TEMPLATE_HEIGHT,
   TEMPLATE_WIDTH,
+  fitBoxesToPage,
+  pageHeight,
   ptToPx,
+  signatureBaseline,
+  signatureRule,
+  stampBox,
+  STAMP_LABEL,
 } from './geometry';
 
 /**
@@ -146,7 +151,14 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   blocks.push(...parameterTableBlocks(report));
 
   // ------------------------------------------------------------------ report
-  const reportHeight = options.boxHeights?.report ?? NARRATIVE_BOXES.report.height;
+  // The sheet is one A4 page: the requested box heights are fitted inside it
+  // (see `fitBoxesToPage`), so nothing can ever print onto a second page.
+  const requested = {
+    report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
+    conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
+  };
+  const fitted = fitBoxesToPage(requested, fitPriority(requested));
+  const reportHeight = fitted.report;
   blocks.push(headingBlock(SECTION_HEADINGS.report));
   // Rect bounds are the *outer* edge of the border, so a 3 px rule covers the
   // reference sheet's 3 px band exactly (stroke is painted inside these bounds).
@@ -165,7 +177,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   // -------------------------------------------------------------- conclusion
   const reportBottom = reportBox.y + reportBox.height;
   const conclusionY = reportBottom + BOX_GAP;
-  const conclusionHeight = options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height;
+  const conclusionHeight = fitted.conclusion;
 
   blocks.push({ ...headingBlock(SECTION_HEADINGS.conclusion), y: sectionBaseline(conclusionY) });
   const conclusionBox: RectBlock = {
@@ -181,15 +193,98 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
   blocks.push(...bodyTextBlocks(report.conclusion, conclusionBox));
 
   const contentBottom = conclusionBox.y + conclusionBox.height;
-  const height = Math.max(TEMPLATE_HEIGHT, contentBottom + PAGE_TAIL);
+  blocks.push(...footerBlocks(clinic));
 
   return {
     width: TEMPLATE_WIDTH,
-    height,
+    // A4, always. `pageHeight` documents the same guarantee for callers that
+    // only know the box heights.
+    height: pageHeight(fitted),
     blocks,
     contentBottom,
     boxes: { report: reportBox, conclusion: conclusionBox },
   };
+}
+
+// ------------------------------------------------------------------ footer
+/**
+ * Signature band at the foot of the page: the doctor's name above a signature
+ * rule, and an empty framed box for the clinic stamp on the right.
+ *
+ * The name comes from the same clinic profile as the header, so renaming the
+ * doctor in Settings updates both ends of the sheet. The stamp box is drawn
+ * empty on purpose — it is where the physical stamp goes. Everything is kept
+ * inside the print-safe margin so nothing is clipped when the page is printed.
+ */
+function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
+  const blocks: LayoutBlock[] = [];
+  const { ruleWeight, nameSizePt, stampLabelSizePt } = FOOTER;
+
+  const rule = signatureRule();
+  blocks.push({
+    kind: 'line',
+    x1: rule.x1,
+    y1: rule.y,
+    x2: rule.x2,
+    y2: rule.y,
+    color: INK,
+    width: ruleWeight,
+  });
+
+  const frame = stampBox();
+  const frameBlock: RectBlock = {
+    kind: 'rect',
+    x: frame.x,
+    y: frame.y,
+    width: frame.width,
+    height: frame.height,
+    stroke: INK,
+    lineWidth: FOOTER.stamp.weight,
+  };
+  blocks.push(frameBlock);
+
+  const stampLabelSize = ptToPx(stampLabelSizePt);
+  blocks.push({
+    kind: 'text',
+    x: frameBlock.x + frameBlock.width / 2,
+    y: frameBlock.y + frameBlock.height - 12,
+    text: STAMP_LABEL,
+    size: stampLabelSize,
+    font: SERIF_STACK,
+    align: 'center',
+    fitWidth: estimateTextWidth(STAMP_LABEL, stampLabelSize),
+    rtl: true,
+  });
+
+  // The name sits above the signature rule, right-aligned like every other
+  // entry on the sheet.
+  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
+  if (signature !== '') {
+    blocks.push({
+      kind: 'text',
+      x: rule.x2,
+      y: signatureBaseline(),
+      text: signature,
+      size: ptToPx(nameSizePt),
+      font: isArabic(signature) ? ARABIC_STACK : SERIF_STACK,
+      align: 'right',
+      rtl: isArabic(signature),
+    });
+  }
+
+  return blocks;
+}
+
+/**
+ * Which box a pair of requested heights is stretched.
+ *
+ * Enlarging one box means shrinking the other (the page is A4), so the largest
+ * deviation from the design wins: that is the box the clinician just dragged.
+ */
+export function fitPriority(requested: { report: number; conclusion: number }): 'report' | 'conclusion' {
+  const reportDelta = Math.abs(requested.report - NARRATIVE_BOXES.report.height);
+  const conclusionDelta = Math.abs(requested.conclusion - NARRATIVE_BOXES.conclusion.height);
+  return reportDelta >= conclusionDelta ? 'report' : 'conclusion';
 }
 
 /** Baseline of the "Report"/"Conclusion" heading that sits above a box at `boxY`. */

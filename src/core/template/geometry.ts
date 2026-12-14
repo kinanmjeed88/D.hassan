@@ -204,10 +204,121 @@ export const HEADING_TO_BOX_GAP = {
  */
 export const BOX_BORDER_WEIGHT = 3;
 
+/** Shortest box the drag handle (or a clamp) may produce. */
+const RESIZE_MIN = 80;
+
+/**
+ * Bottom signature band: the doctor's name and a stamp box.
+ *
+ * The band lives inside the A4 page (the sheet is *always* one A4 sheet), in the
+ * blank strip that the reference sheet keeps under the conclusion box.
+ */
+export const FOOTER = {
+  /** Top of the band: below the template's own conclusion box, in the tail. */
+  top: NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height,
+  /** Bottom of the band: the page's bottom margin. */
+  bottom: TEMPLATE_HEIGHT,
+  /** Rule separating the band from the report body. */
+  ruleWeight: RULE_THIN,
+  /** Stamp frame, right-aligned like the rest of the sheet. */
+  stamp: { right: 1298, width: 236, height: 92, weight: RULE_THIN },
+  nameSizePt: 12,
+  stampLabelSizePt: 10.5,
+  /**
+   * Inner margin above the band and below it.
+   *
+   * It is also the print-safe margin: A4 printing clips a few millimetres on
+   * every border, so nothing here is allowed closer to the paper's edge.
+   */
+  padding: 28,
+} as const;
+
+/**
+ * The signature line the doctor signs on.
+ *
+ * Drawn across the free part of the band (left of the stamp) so the name has a
+ * real line to sit above, exactly like the hand-signed sheet.
+ */
+export function signatureRule(): { x1: number; y: number; x2: number } {
+  const frame = stampBox();
+  return {
+    x1: NARRATIVE_BOXES.report.x,
+    x2: frame.x - FOOTER_SIGNATURE_GAP,
+    y: FOOTER.bottom - FOOTER.padding,
+  };
+}
+
+/**
+ * The stamp frame's rectangle in author px.
+ *
+ * Computed rather than written out so canvas, overlay and Word cannot drift
+ * apart; it is anchored to the page's bottom margin, which keeps the band
+ * visually balanced under the conclusion box.
+ */
+export function stampBox(): { x: number; y: number; width: number; height: number } {
+  const { stamp, padding } = FOOTER;
+  return {
+    x: stamp.right - stamp.width,
+    // Both the frame and the signature line are anchored to the safe margin, so
+    // the band reads as one row rather than two floating elements.
+    y: FOOTER.bottom - padding - stamp.height,
+    width: stamp.width,
+    height: stamp.height,
+  };
+}
+
+/**
+ * Baseline of the doctor's name: sitting just above the signature line, the way
+ * a printed signature block is laid out.
+ */
+export function signatureBaseline(): number {
+  const rule = signatureRule();
+  return rule.y - Math.round(ptToPx(FOOTER.nameSizePt) * 0.95);
+}
+
+/** Label printed inside the (otherwise empty) stamp frame. */
+export const STAMP_LABEL = 'الختم';
+
+/** Gap between the signature line and the stamp frame. */
+export const FOOTER_SIGNATURE_GAP = 24;
+
+/**
+ * Vertical distance between the report box bottom and the conclusion box top.
+ * Fixed: the sheet never changes size, only the split between the boxes does.
+ */
+export const BOX_GAP =
+  NARRATIVE_BOXES.conclusion.y - (NARRATIVE_BOXES.report.y + NARRATIVE_BOXES.report.height);
+
+/** Blank paper kept below the conclusion box (bottom margin of the sheet). */
+export const PAGE_TAIL = TEMPLATE_HEIGHT - (NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height);
+
+/**
+ * Lowest y the conclusion box may reach: the top of the signature band.
+ *
+ * The page is A4 and nothing may print below this line, so the two boxes always
+ * share this fixed amount of paper.
+ */
+export const CONTENT_BOTTOM = FOOTER.top;
+
+/**
+ * Total height the two narrative boxes may occupy together.
+ *
+ * The default split (553 + 206) already fills it to the pixel, so enlarging one
+ * box always shrinks the other — the page never grows.
+ */
+export const BOX_CAPACITY = CONTENT_BOTTOM - BOX_GAP - NARRATIVE_BOXES.report.y;
+
+/** Tallest the report box can get when the conclusion is at its minimum. */
+export const MAX_REPORT_HEIGHT = Math.max(RESIZE_MIN, BOX_CAPACITY - RESIZE_MIN);
+
+/**
+ * Height available to the report box when the conclusion keeps its design
+ * height — the ceiling for the drag handle and the keyboard nudge.
+ */
 /** Interaction constants for the drag-to-resize handles. */
 export const RESIZE = {
-  minHeight: 80,
-  maxHeight: 4000,
+  minHeight: RESIZE_MIN,
+  maxHeight: MAX_REPORT_HEIGHT,
   /** Pointer travel (px, author space) before a drag starts. */
   activationDistance: 2,
   /** Height of the grab area rendered over each box's bottom edge. */
@@ -218,17 +329,51 @@ export const RESIZE = {
   pageStep: 60,
 } as const;
 
-/** Vertical distance between the report box bottom and the conclusion box top. */
-export const BOX_GAP =
-  NARRATIVE_BOXES.conclusion.y - (NARRATIVE_BOXES.report.y + NARRATIVE_BOXES.report.height);
+/**
+ * Clamps a pair of box heights so both boxes always fit inside the A4 sheet.
+ *
+ * The report box absorbs the difference: growing the conclusion shrinks the
+ * report and vice-versa, so the page is A4 no matter what the clinician drags —
+ * and the printed page can never spill onto a second sheet.
+ */
+export function fitBoxesToPage(
+  boxes: { report: number; conclusion: number },
+  /** The box the clinician is editing: it keeps its height, the other yields. */
+  priority: 'report' | 'conclusion' = 'report',
+): { report: number; conclusion: number } {
+  const primaryKey = priority === 'conclusion' ? 'conclusion' : 'report';
+  const secondaryKey = primaryKey === 'report' ? 'conclusion' : 'report';
 
-/** Blank paper kept below the conclusion box (bottom margin of the sheet). */
-export const PAGE_TAIL = TEMPLATE_HEIGHT - (NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height);
+  const primary = clampBoxHeight(
+    boxes[primaryKey],
+    RESIZE_MIN,
+    Math.max(RESIZE_MIN, BOX_CAPACITY - RESIZE_MIN),
+  );
+  const secondary = clampBoxHeight(
+    boxes[secondaryKey],
+    RESIZE_MIN,
+    Math.max(RESIZE_MIN, BOX_CAPACITY - primary),
+  );
 
-/** Total page height for the given box heights (grows when boxes grow). */
-export function pageHeight(boxes: { report: number; conclusion: number }): number {
-  const bottom = NARRATIVE_BOXES.report.y + boxes.report + BOX_GAP + boxes.conclusion;
-  return Math.max(TEMPLATE_HEIGHT, Math.round(bottom + PAGE_TAIL));
+  return primaryKey === 'report'
+    ? { report: primary, conclusion: secondary }
+    : { report: secondary, conclusion: primary };
+}
+
+/** Rounds and bounds a single box height; shared by both boxes. */
+export function clampBoxHeight(
+  height: number,
+  min: number = RESIZE_MIN,
+  max: number = MAX_REPORT_HEIGHT,
+): number {
+  if (Number.isNaN(height)) return min;
+  if (!Number.isFinite(height)) return height > 0 ? max : min;
+  return Math.min(max, Math.max(min, Math.round(height)));
+}
+
+/** The page is A4 — always, whatever the box heights are. */
+export function pageHeight(_boxes?: { report: number; conclusion: number }): number {
+  return TEMPLATE_HEIGHT;
 }
 
 export function pxToMm(px: number): number {

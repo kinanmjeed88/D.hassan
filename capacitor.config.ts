@@ -27,8 +27,17 @@ const config: CapacitorConfig = {
       androidScaleType: 'CENTER_CROP',
     },
     StatusBar: {
+      /**
+       * Dark glyphs on the white top bar.
+       *
+       * `overlaysWebView: false` is what keeps the page *below* the Android
+       * status bar: with the default (overlay) the web view starts at y = 0 and
+       * the app's own header is drawn under the clock and the notifications.
+       * The CSS safe-area insets handle the remaining edge-to-edge cases.
+       */
       style: 'DARK',
       backgroundColor: '#ffffff',
+      overlaysWebView: false,
     },
   },
 };

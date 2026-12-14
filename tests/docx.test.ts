@@ -3,6 +3,8 @@ import { strFromU8, unzipSync } from 'fflate';
 import { formatDisplayDate, packReportDocx } from '@/core/docx/buildReportDocx';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
 import type { EchoReport } from '@/core/report';
+import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
+import { NARRATIVE_BOXES, STAMP_LABEL } from '@/core/template/geometry';
 
 function buildReport(): EchoReport {
   let report = withFilterFindings(createEmptyReport(new Date('2026-03-14T09:00:00Z')), 'adult-general');
@@ -174,6 +176,37 @@ describe('configurable clinic identity', () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     // Every value paragraph is right-justified; count them against the table.
     expect(xml.match(/<w:jc w:val="right"\/>/g)?.length ?? 0).toBeGreaterThanOrEqual(11);
+  });
+});
+
+describe('signature band', () => {
+  it("prints the doctor's name and an empty stamp frame at the end of the page", async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain(DEFAULT_CLINIC_PROFILE.doctorName);
+    expect(xml).toContain(STAMP_LABEL);
+    // The stamp area is a real cell with a border, so it prints as a frame.
+    expect(xml).toMatch(/<w:tcBorders>.*?<w:top w:val="single"/s);
+  });
+
+  it('prints the configured clinic name rather than the signed template', async () => {
+    const xml = documentXml(
+      await packReportDocx(buildReport(), {
+        clinic: { ...DEFAULT_CLINIC_PROFILE, doctorName: 'Dr. Custom Signature' },
+      }),
+    );
+    expect(xml).toContain('Dr. Custom Signature');
+  });
+
+  it('keeps the page A4 when a box is stretched', async () => {
+    const xml = documentXml(
+      await packReportDocx(buildReport(), {
+        boxHeights: { report: NARRATIVE_BOXES.report.height + 900 },
+      }),
+    );
+    // One section, A4 in twips (210 × 297 mm).
+    expect(xml.match(/<w:pgSz /g) ?? []).toHaveLength(1);
+    expect(xml).toContain('w:w="11906"');
+    expect(xml).toContain('w:h="16838"');
   });
 });
 

@@ -23,6 +23,8 @@ export function SheetPreview({ report, boxHeights, clinic }: SheetPreviewProps):
     <div
       className="sheet sheet-readonly"
       data-testid="sheet-image"
+      // The page is one A4 sheet, always (see `pageHeight`).
+      data-page-size="a4"
       style={{ aspectRatio: `${TEMPLATE_WIDTH} / ${pageHeight}` }}
     >
       <SheetCanvas
