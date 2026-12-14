@@ -1,3 +1,4 @@
+import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildPanel } from '@/core/panel';
 import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
@@ -31,6 +32,8 @@ export function App(): JSX.Element {
   const { state, actions } = useStudio({ platform });
   const language = state.settings.language;
   const rtl = isRtl(language);
+  useArabicSelection();
+  const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
 
   const report = state.activeReport;
@@ -181,18 +184,36 @@ export function App(): JSX.Element {
           </div>
         </div>
 
-        <div className="searchbar">
-          <SearchIcon />
-          <input
-            type="search"
-            dir="auto"
-            value={state.query}
-            placeholder={t('searchPlaceholder', language)}
+        <div className="header-tools">
+          <button
+            type="button"
+            className="nav-button icon-button"
             aria-label={t('search', language)}
-            onChange={(event) => actions.setQuery(event.target.value)}
-          />
+            aria-expanded={searchOpen && view === 'archive'}
+            onClick={() => {
+              const open = !searchOpen || view !== 'archive';
+              setSearchOpen(open);
+              setView('archive');
+              if (!open) actions.setQuery('');
+            }}
+          >
+            <SearchIcon />
+          </button>
+          <button
+            type="button"
+            className={`nav-button icon-button${view === 'settings' ? ' is-active' : ''}`}
+            aria-label={t('settings', language)}
+            onClick={() => setView('settings')}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.3" />
+              <path
+                strokeLinejoin="round"
+                d="M9.5 3.5 10 2h4l.5 1.5.6 1.3 1.7.9 2.8-.3 2 3.4-1.8 2.2v2l1.8 2.2-2 3.4-2.8-.3-1.7.9-.6 1.3L14 22h-4l-1.1-2.8-1.7-.9-2.8.3-2-3.4L4.2 13v-2L2.4 8.8l2-3.4 2.8.3 1.7-.9z"
+              />
+            </svg>
+          </button>
         </div>
-
         <nav className="topnav" aria-label="primary">
           <button
             type="button"
@@ -200,13 +221,6 @@ export function App(): JSX.Element {
             onClick={() => setView('archive')}
           >
             {t('archive', language)}
-          </button>
-          <button
-            type="button"
-            className={`nav-button${view === 'settings' ? ' is-active' : ''}`}
-            onClick={() => setView('settings')}
-          >
-            {t('settings', language)}
           </button>
           {report && view !== 'editor' && (
             <button type="button" className="nav-button" onClick={() => setView('editor')}>
@@ -218,6 +232,26 @@ export function App(): JSX.Element {
           </button>
         </nav>
       </header>
+      {searchOpen && view === 'archive' && (
+        <div className="searchbar">
+          <SearchIcon />
+          <input
+            type="search"
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setSearchOpen(false);
+                actions.setQuery('');
+              }
+            }}
+            dir="auto"
+            value={state.query}
+            placeholder={t('searchPlaceholder', language)}
+            aria-label={t('search', language)}
+            onChange={(event) => actions.setQuery(event.target.value)}
+          />
+        </div>
+      )}
 
       <main className="main">
         {view === 'archive' ? (
@@ -492,6 +526,10 @@ function ActionBar(props: ActionBarProps): JSX.Element {
 
 /** Maps a `key: detail` toast code to localised text. */
 function renderToast(text: string, language: 'en' | 'ar'): string {
+  if (text.includes('image-text-overflow'))
+    return language === 'ar'
+      ? 'النص أطول من مساحة الصورة. كبّر حقل النص أو صدّر ملف Word لحفظ النص كاملاً.'
+      : 'Text exceeds the image area. Enlarge the text box or export Word for the complete text.';
   const [key, ...rest] = text.split(/[:]/);
   const detail = rest.join(':').trim();
   const map: Record<string, { en: string; ar: string }> = {

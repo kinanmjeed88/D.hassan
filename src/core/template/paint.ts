@@ -19,7 +19,7 @@ export interface Canvas2D {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   stroke(): void;
-  fillText(text: string, x: number, y: number): void;
+  fillText(text: string, x: number, y: number, maxWidth?: number): void;
   measureText(text: string): { width: number };
   save(): void;
   restore(): void;
@@ -167,22 +167,9 @@ function paintText(context: Canvas2D, block: TextBlock): void {
   context.textAlign = block.align;
   context.textBaseline = 'alphabetic';
 
-  let size = block.size;
-  if (block.fitWidth && block.fitWidth > 0) {
-    // The reference sheet fits each header run to a measured ink width. Measure
-    // with the real font, then scale so the same page is produced everywhere.
-    context.font = `${weight} ${size}px ${block.font}`;
-    const measured = context.measureText(block.text).width;
-    if (measured > 0) {
-      const ratio = block.fitWidth / measured;
-      // Guard against absurd scaling if a platform falls back to a bitmap font.
-      const bounded = Math.min(2.2, Math.max(0.55, ratio));
-      size = Math.round(size * bounded * 10) / 10;
-    }
-  }
-
-  context.font = `${weight} ${size}px ${block.font}`;
-  context.fillText(block.text, block.x, block.y);
+  context.font = `${weight} ${block.size}px ${block.font}`;
+  if (block.maxWidth) context.fillText(block.text, block.x, block.y, block.maxWidth);
+  else context.fillText(block.text, block.x, block.y);
   context.direction = 'ltr';
 }
 

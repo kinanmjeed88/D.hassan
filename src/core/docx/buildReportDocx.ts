@@ -32,7 +32,7 @@ import {
   SECTION_HEADINGS,
   stampBox,
   STAMP_LABEL,
-  pxToPt,
+  HEADING_SIZE_PT,
 } from '@/core/template/geometry';
 import { ageDateBox, fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
 import { printedLabel } from '@/core/template/hotspots';
@@ -41,7 +41,7 @@ import { printedLabel } from '@/core/template/hotspots';
  * Word generator that reproduces the doctor's template.
  *
  * Conversion rule used throughout: Word measures in twips (1/1440 in), the
- * template in px at 167.6 dpi. `twips(px)` and `pxToPt(px)` keep the page
+ * template in px at 167.6 dpi. `twips(px)` and half-point sizes keep the page
  * geometry identical to the on-screen sheet.
  */
 
@@ -72,8 +72,7 @@ const LOGO_BOX_PX = { width: 300, height: 100 } as const;
 
 /** Builds the `docx` document description for a report. */
 export function buildReportDocx(report: EchoReport, options: DocxOptions = {}): Document {
-  // The Word page is A4 as well: box heights are fitted to the sheet so the
-  // document can never spill onto a second page.
+  // A4 minimum row heights; Word may paginate longer clinical narratives.
   const requested = {
     report: options.boxHeights?.report ?? NARRATIVE_BOXES.report.height,
     conclusion: options.boxHeights?.conclusion ?? NARRATIVE_BOXES.conclusion.height,
@@ -88,7 +87,7 @@ export function buildReportDocx(report: EchoReport, options: DocxOptions = {}): 
     styles: {
       default: {
         document: {
-          run: { font: FONT, size: 24, color: '111111' },
+          run: { font: FONT, size: ENTRY_SIZE_PT * 2, color: '111111' },
           paragraph: { spacing: { before: 0, after: 0, line: 240 } },
         },
       },
@@ -187,6 +186,7 @@ function signatureBand(clinic: ClinicProfile): Child[] {
     new Table({
       width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
       columnWidths: [twips(NARRATIVE_BOXES.conclusion.width)],
+      alignment: AlignmentType.CENTER,
       layout: TableLayoutType.FIXED,
       rows: [
         new TableRow({
@@ -209,6 +209,7 @@ function signatureBand(clinic: ClinicProfile): Child[] {
     new Table({
       width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
       columnWidths: [twips(nameWidthPx), twips(frame.width)],
+      alignment: AlignmentType.CENTER,
       layout: TableLayoutType.FIXED,
       borders: {
         top: TRANSPARENT,
@@ -308,7 +309,7 @@ function logoParagraphs(logo: ClinicLogo | null): Paragraph[] {
 }
 
 function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
-  const centre = (spec: { text: string; baseSizePt: number; arabic: boolean }, fallbackPt: number) =>
+  const centre = (spec: { text: string; baseSizePt: number; arabic: boolean }) =>
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 20 },
@@ -317,21 +318,23 @@ function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
           text: spec.text,
           bold: true,
           font: FONT,
-          size: Math.round((spec.baseSizePt || fallbackPt) * 2),
+          size: spec.baseSizePt * 2,
           rightToLeft: spec.arabic,
         }),
       ],
     });
 
   return [
-    centre({ ...HEADER.doctorLabel, text: clinic.doctorTitle }, 10),
-    centre({ ...HEADER.doctorName, text: clinic.doctorName }, 17),
-    centre({ ...HEADER.specialty, text: clinic.specialty }, 11),
-    centre({ ...HEADER.boardLine, text: clinic.boardLine }, 10),
+    centre({ ...HEADER.doctorLabel, text: clinic.doctorTitle }),
+    centre({ ...HEADER.doctorName, text: clinic.doctorName }),
+    centre({ ...HEADER.specialty, text: clinic.specialty }),
+    centre({ ...HEADER.boardLine, text: clinic.boardLine }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: 60, after: 120 },
-      children: [new TextRun({ text: clinic.reportTitle, bold: true, font: FONT, size: 34 })],
+      children: [
+        new TextRun({ text: clinic.reportTitle, bold: true, font: FONT, size: HEADING_SIZE_PT * 2 }),
+      ],
     }),
   ];
 }
@@ -342,9 +345,11 @@ function identityParagraphs(clinic: ClinicProfile): Paragraph[] {
  */
 function patientGrid(report: EchoReport): Table {
   const { width: dateWidth } = ageDateBox(report.patient.studyDate);
-  const labelCell = (text: string): TableCell =>
+  const shortLabel = 120;
+  const longLabel = 240;
+  const labelCell = (text: string, width: number): TableCell =>
     new TableCell({
-      width: { size: twips(120), type: WidthType.DXA },
+      width: { size: twips(width), type: WidthType.DXA },
       borders: { top: TRANSPARENT, bottom: TRANSPARENT, left: TRANSPARENT, right: TRANSPARENT },
       verticalAlign: VerticalAlign.CENTER,
       children: [
@@ -394,24 +399,25 @@ function patientGrid(report: EchoReport): Table {
 
   return new Table({
     width: {
-      size: twips(dateWidth + PATIENT_GRID.rightBox.width + 260),
+      size: twips(dateWidth + PATIENT_GRID.rightBox.width + shortLabel + longLabel),
       type: WidthType.DXA,
     },
-    columnWidths: [twips(dateWidth), twips(120), twips(PATIENT_GRID.rightBox.width), twips(140)],
+    columnWidths: [twips(dateWidth), twips(shortLabel), twips(PATIENT_GRID.rightBox.width), twips(longLabel)],
+    alignment: AlignmentType.CENTER,
     layout: TableLayoutType.FIXED,
     borders: { ...TRANSPARENT, insideHorizontal: TRANSPARENT, insideVertical: TRANSPARENT },
     rows: [
       row([
         valueCell(report.patient.age, dateWidth, true),
-        labelCell(PATIENT_GRID.ageLabel.text),
+        labelCell(PATIENT_GRID.ageLabel.text, shortLabel),
         valueCell(report.patient.name, PATIENT_GRID.rightBox.width),
-        labelCell(PATIENT_GRID.nameLabel.text),
+        labelCell(PATIENT_GRID.nameLabel.text, longLabel),
       ]),
       row([
         valueCell(formatIsoDate(report.patient.studyDate), dateWidth),
-        labelCell(PATIENT_GRID.dateLabel.text),
+        labelCell(PATIENT_GRID.dateLabel.text, shortLabel),
         valueCell(report.patient.referredBy, PATIENT_GRID.rightBox.width),
-        labelCell(PATIENT_GRID.referrerLabel.text),
+        labelCell(PATIENT_GRID.referrerLabel.text, longLabel),
       ]),
     ],
   });
@@ -420,7 +426,7 @@ function patientGrid(report: EchoReport): Table {
 /** Rule under the header block, drawn as a bottom border on an empty paragraph. */
 function headerRule(): Paragraph {
   return new Paragraph({
-    spacing: { before: 240, after: 160 },
+    spacing: { before: 60, after: 60, line: 40 },
     border: {
       bottom: {
         style: BorderStyle.SINGLE,
@@ -435,13 +441,14 @@ function headerRule(): Paragraph {
 
 function heading(text: string): Paragraph {
   return new Paragraph({
+    keepNext: true,
     spacing: { before: 120, after: 60 },
     children: [
       new TextRun({
         text,
         bold: true,
         font: FONT,
-        size: Math.round(pxToPt(SECTION_HEADINGS.parameters.baseSizePt * (96 / 72)) * 2),
+        size: HEADING_SIZE_PT * 2,
       }),
     ],
   });
@@ -453,13 +460,15 @@ function parameterTable(report: EchoReport): Table {
   const columns = PARAMETER_TABLE.columns;
   const columnWidths: number[] = columns.slice(1).map((right, index) => twips(right - columns[index]!));
 
-  const labelCell = (text: string) =>
+  const labelCell = (text: string, index: number) =>
     new TableCell({
-      width: { size: columnWidths[0]!, type: WidthType.DXA },
+      width: { size: columnWidths[index]!, type: WidthType.DXA },
       borders: rules(PARAMETER_TABLE.borderWeight),
       margins: { top: 70, bottom: 70, left: 110, right: 70 },
       verticalAlign: VerticalAlign.CENTER,
-      children: [new Paragraph({ children: [new TextRun({ text, bold: true, font: FONT, size: 22 })] })],
+      children: [
+        new Paragraph({ children: [new TextRun({ text, bold: true, font: FONT, size: ENTRY_SIZE_PT * 2 })] }),
+      ],
     });
 
   const valueCell = (cellIndex: number, fieldId: string | null) => {
@@ -476,7 +485,7 @@ function parameterTable(report: EchoReport): Table {
         borders: rules(PARAMETER_TABLE.borderWeight),
         margins: { top: 70, bottom: 70, left: 110, right: 70 },
         verticalAlign: VerticalAlign.CENTER,
-        children: [new Paragraph({ children: [new TextRun({ text: '', size: 22 })] })],
+        children: [new Paragraph({ children: [new TextRun({ text: '', size: ENTRY_SIZE_PT * 2 })] })],
       });
     }
 
@@ -504,9 +513,9 @@ function parameterTable(report: EchoReport): Table {
           rule: 'atLeast',
         },
         children: [
-          labelCell(left ? labelFor(left) : ''),
+          labelCell(left ? labelFor(left) : '', 0),
           valueCell(1, left),
-          labelCell(right ? labelFor(right) : ''),
+          labelCell(right ? labelFor(right) : '', 2),
           valueCell(3, right),
         ],
       }),
@@ -515,6 +524,7 @@ function parameterTable(report: EchoReport): Table {
   return new Table({
     width: { size: twips(PARAMETER_TABLE.width), type: WidthType.DXA },
     columnWidths,
+    alignment: AlignmentType.CENTER,
     layout: TableLayoutType.FIXED,
     rows,
   });
@@ -531,13 +541,13 @@ const labelFor = printedLabel;
 function narrativeBox(text: string, heightPx: number): Table {
   const paragraphs =
     text.trim() === ''
-      ? [new Paragraph({ children: [new TextRun({ text: '', size: 24 })] })]
+      ? [new Paragraph({ children: [new TextRun({ text: '', size: ENTRY_SIZE_PT * 2 })] })]
       : text.split(/\r?\n/).map(
           (line) =>
             new Paragraph({
               bidirectional: startsArabic(line),
               alignment: AlignmentType.LEFT,
-              spacing: { after: 40 },
+              spacing: { before: 0, after: 0, line: 360 },
               children: [
                 new TextRun({
                   text: line,
@@ -552,6 +562,7 @@ function narrativeBox(text: string, heightPx: number): Table {
   return new Table({
     width: { size: twips(NARRATIVE_BOXES.report.width), type: WidthType.DXA },
     columnWidths: [twips(NARRATIVE_BOXES.report.width)],
+    alignment: AlignmentType.CENTER,
     layout: TableLayoutType.FIXED,
     rows: [
       new TableRow({

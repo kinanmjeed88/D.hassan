@@ -1,3 +1,4 @@
+import { useSheetZoom } from '@/ui/hooks/useSheetZoom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EchoReport } from '@/core/report';
 import type { ClinicProfile } from '@/core/clinic';
@@ -11,7 +12,7 @@ import {
   type HotspotKey,
   type ResizableBoxKey,
 } from '@/core/template/hotspots';
-import { ENTRY_SIZE_PT, RESIZE, TEMPLATE_WIDTH } from '@/core/template/geometry';
+import { ENTRY_SIZE_PT, RESIZE, TEMPLATE_WIDTH, printPixels } from '@/core/template/geometry';
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
 import type { Language } from '@/ui/i18n';
 
@@ -144,12 +145,14 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
   } = props;
 
   const frameRef = useRef<HTMLDivElement>(null);
+  useSheetZoom(frameRef, report.id);
   // Scale the whole authoring surface, not individual controls. The wrapper
   // reserves only the displayed A4 area, including in RTL layouts.
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame || typeof ResizeObserver === 'undefined') return;
-    const paperWidth = 900;
+    // Match the printed line lengths while retaining a native 16px editing font.
+    const paperWidth = (TEMPLATE_WIDTH * ENTRY_SIZE_PT) / printPixels(ENTRY_SIZE_PT);
     const fit = (width: number) => {
       if (width <= 0) return;
       frame.style.setProperty('--paper-width', `${paperWidth}px`);
@@ -179,6 +182,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
   // ------------------------------------------------------------- resizing
   const startDrag = useCallback(
     (key: ResizableBoxKey, event: React.PointerEvent<HTMLDivElement>) => {
+      if (!event.isPrimary && event.pointerType === 'touch') return;
       event.preventDefault();
       (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
       dragState.current = { key, startY: event.clientY, startHeight: boxHeights[key] };

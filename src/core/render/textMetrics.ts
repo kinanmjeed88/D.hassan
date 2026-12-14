@@ -137,9 +137,9 @@ export function estimateTextWidth(text: string, sizePx: number): number {
   return em * sizePx;
 }
 
-/** Line height for a font size, matching Word's single spacing closely enough. */
+/** Leave room for Arabic marks and descenders on adjacent lines. */
 export function lineHeightFor(sizePx: number): number {
-  return Math.round(sizePx * 1.22);
+  return Math.ceil(sizePx * 1.55);
 }
 
 /**

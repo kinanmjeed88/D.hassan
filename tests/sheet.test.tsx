@@ -275,3 +275,23 @@ it('fits the whole A4 sheet to phone width and keeps the 16px authoring font on 
     vi.unstubAllGlobals();
   }
 });
+it('zooms between fit and 4x around two fingers without claiming ordinary touches', () => {
+  mount();
+  const frame = document.querySelector<HTMLElement>('.sheet-frame')!;
+  const parent = frame.parentElement!;
+  const fingers = (x: number) => [
+    { clientX: 0, clientY: 20 },
+    { clientX: x, clientY: 20 },
+  ];
+  expect(fireEvent.touchStart(parent, { touches: fingers(20).slice(0, 1) })).toBe(true);
+  fireEvent.touchStart(parent, { touches: fingers(50) });
+  fireEvent.touchMove(parent, { touches: fingers(100) });
+  expect(frame.style.width).toBe('200%');
+  fireEvent.touchMove(parent, { touches: fingers(400) });
+  expect(frame.style.width).toBe('400%');
+  fireEvent.touchEnd(parent);
+  fireEvent.touchStart(parent, { touches: fingers(200) });
+  fireEvent.touchMove(parent, { touches: fingers(20) });
+  expect(frame.style.width).toBe('100%');
+  expect(parent.scrollLeft).toBe(0);
+});

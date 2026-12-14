@@ -253,3 +253,11 @@ it('packs bilingual paragraphs with explicit direction and a single measurement 
   expect(xml).toContain('58 %');
   expect(xml).not.toContain('58 % %');
 });
+it('sets 18pt titles and 1.5 line spacing on 16pt narrative paragraphs', async () => {
+  const xml = documentXml(await packReportDocx(buildReport()));
+  const paragraphs = xml.split('</w:p>');
+  for (const heading of ['Report', 'Conclusion', 'Parameter Values', 'Echocardiography Report'])
+    expect(paragraphs.find((p) => p.includes(`>${heading}</w:t>`))).toContain('w:sz w:val="36"');
+  for (const text of ['Normal LV size', 'Normal resting'])
+    expect(paragraphs.find((p) => p.includes(text))).toContain('w:line="360"');
+});

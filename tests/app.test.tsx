@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/ui/App';
@@ -56,6 +56,8 @@ describe('App', () => {
     // Both the top navigation and the empty state offer the action.
     expect(screen.getAllByRole('button', { name: 'New report' }).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('navigation', { name: 'primary' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(screen.getByRole('searchbox', { name: 'Search' })).toBeInTheDocument();
   });
 
@@ -173,6 +175,22 @@ describe('App', () => {
     expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
+  it('deletes the selected Arabic ending including marks and keeps the change after switching modes', async () => {
+    render(<App />);
+    await screen.findByText('No reports yet');
+    await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
+    const field = (await screen.findByLabelText('Patient name')) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'حسن عليّ' } });
+    field.setSelectionRange(4, 7, 'backward');
+    fireEvent(
+      field,
+      new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }),
+    );
+    expect(field).toHaveValue('حسن ');
+    expect(field.selectionStart).toBe(4);
+    await switchMode('Form only');
+    expect(document.getElementById('patient-name')).toHaveValue('حسن ');
+  });
   it('shows live severity feedback while typing a measurement', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());

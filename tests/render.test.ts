@@ -1,3 +1,4 @@
+import { renderReportImage } from '@/services/exportImage';
 import { describe, expect, it, vi } from 'vitest';
 import {
   countLines,
@@ -394,7 +395,7 @@ describe('text metrics', () => {
 
 describe('body box helpers', () => {
   it('reports how many lines fit', () => {
-    expect(bodyCapacity(552)).toBeGreaterThan(10);
+    expect(bodyCapacity(552)).toBe(9);
     expect(bodyCapacity(80)).toBeGreaterThanOrEqual(1);
   });
 
@@ -427,18 +428,39 @@ describe('paintTemplate', () => {
     expect(rtlCalls.length).toBeGreaterThan(0);
   });
 
-  it('fits header runs to the measured reference width', () => {
-    const layout = templateLayout(createEmptyReport());
-    const { context, calls } = recorder();
-    paintTemplate(context, layout);
-    const index = calls.indexOf(HEADER.reportTitle.text);
-    expect(index).toBeGreaterThanOrEqual(0);
-    // measureText was consulted for the fitted runs.
-    expect(
-      (context.measureText as unknown as { mock: { calls: unknown[] } }).mock.calls.length,
-    ).toBeGreaterThan(3);
+  it('uses physical 18pt headings and 16pt entries at A4 resolution', () => {
+    const layout = templateLayout(sheetReport());
+    for (const block of layout.blocks) {
+      if (block.kind !== 'text') continue;
+      const isHeading = [
+        HEADER.reportTitle.text,
+        HEADER.doctorName.text,
+        'Report',
+        'Conclusion',
+        'Parameter Values',
+      ].includes(block.text);
+      expect(block.size).toBeCloseTo(((isHeading ? 18 : 16) * 167.6) / 72);
+    }
   });
-
+  it('keeps bilingual baselines apart and refuses to save a truncated image', async () => {
+    const report = {
+      ...sheetReport(),
+      reportText: 'الأول\nSecond\nالثالث',
+      conclusion: 'نتيجة\nConclusion text',
+    };
+    for (const key of ['reportText', 'conclusion'] as const) {
+      const layout = templateLayout(report);
+      expect(layout.narrativeOverflow).toBe(false);
+      const lines = layout.blocks.flatMap((b) =>
+        b.kind === 'text' && report[key].split('\n').includes(b.text) ? [b.y] : [],
+      );
+      expect(lines.length).toBe(report[key].split('\n').length);
+      expect(lines[1]! - lines[0]!).toBeGreaterThan(55);
+      await expect(renderReportImage({ ...report, [key]: 'طبيعي\n'.repeat(30) })).rejects.toThrow(
+        'image-text-overflow',
+      );
+    }
+  });
   it('clamps the export scale', () => {
     expect(clampScale(0)).toBe(1);
     expect(clampScale(9)).toBe(4);
