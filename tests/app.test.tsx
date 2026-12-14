@@ -6,6 +6,19 @@ import { deleteStudioDatabase } from '@/services/database';
 import { setPlatform } from '@/platform';
 import type { PlatformAdapter } from '@/platform/types';
 
+/** Helper: switch the editor to the mode requested by its action-bar radio. */
+async function switchMode(name: 'Form only' | 'Fill on page' | 'Page image'): Promise<void> {
+  const radios = await screen.findAllByRole('radio', { name });
+  await userEvent.click(radios[0]!);
+}
+
+/** Helper: type the patient name through the form workspace. */
+async function fillPatientName(name: string): Promise<void> {
+  await switchMode('Form only');
+  const input = await screen.findByLabelText('Patient name', { selector: '#patient-name' });
+  await userEvent.type(input, name);
+}
+
 /**
  * Whole-tree smoke test: mounts the real application exactly as `main.tsx` does.
  * This is the closest verification to launching the packaged app that the
@@ -54,9 +67,13 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // Editor is up: patient form + filter presets + parameter inputs.
-    const nameInput = await screen.findByLabelText('Patient name', { selector: '#patient-name' });
-    await userEvent.type(nameInput, 'Ahmad Ali');
+    // The editor opens on the page image: no form, no inputs, no tools.
+    expect(await screen.findByTestId('sheet-image')).toBeInTheDocument();
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(document.getElementById('field-lvef')).toBeNull();
+
+    // The form workspace still holds every control it always had.
+    await fillPatientName('Ahmad Ali');
 
     expect(screen.getByRole('radio', { name: /Adult general/i })).toHaveAttribute('aria-checked', 'true');
     expect(document.getElementById('field-lvef')).toBeInTheDocument();
@@ -96,7 +113,7 @@ describe('App', () => {
     expect(exportWords).toHaveLength(2);
     for (const button of exportWords) expect(button).toBeDisabled();
 
-    await userEvent.type(screen.getByLabelText('Patient name', { selector: '#patient-name' }), 'Sara');
+    await fillPatientName('Sara');
     await waitFor(() =>
       screen
         .getAllByRole('button', { name: 'Export Word' })
@@ -110,7 +127,7 @@ describe('App', () => {
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
-    await screen.findByLabelText('Patient name', { selector: '#patient-name' });
+    await screen.findByTestId('sheet-image');
 
     const toolbars = screen.getAllByRole('toolbar');
     expect(toolbars).toHaveLength(2);
@@ -122,21 +139,31 @@ describe('App', () => {
     }
   });
 
-  it('switches between filling the page and the plain form', async () => {
+  it('opens on the page image only, then offers page and form editing', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    // Sheet mode is the default: the printed page is editable in place.
-    const sheetModes = await screen.findAllByRole('radio', { name: 'Fill on page' });
-    expect(sheetModes).toHaveLength(2);
-    for (const radio of sheetModes) expect(radio).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getAllByRole('separator')).toHaveLength(2);
+    // Default is the image: the printed page with no options around it.
+    const imageModes = await screen.findAllByRole('radio', { name: 'Page image' });
+    expect(imageModes).toHaveLength(2);
+    for (const radio of imageModes) expect(radio).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('sheet-image')).toBeInTheDocument();
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(screen.queryByLabelText('Patient name', { selector: '#patient-name' })).toBeNull();
+    expect(document.getElementById('field-lvef')).toBeNull();
+
+    // Page mode: the same sheet, now editable in place, with its resize tools.
+    await switchMode('Fill on page');
+    await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
+    expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toBeInTheDocument();
+    // Still no side panel: editing happens on the page itself.
+    expect(document.getElementById('field-lvef')).toBeNull();
 
     // Form mode keeps the classic controls and drops every overlay control.
-    await userEvent.click(screen.getAllByRole('radio', { name: 'Form only' })[0]!);
+    await switchMode('Form only');
     await waitFor(() => expect(screen.queryAllByRole('separator')).toHaveLength(0));
     expect(document.getElementById('field-lvef')).toBeInTheDocument();
     expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toBeInTheDocument();
@@ -149,6 +176,8 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
+    // The worksheet lives in the form workspace; the default view is the page.
+    await switchMode('Form only');
     // The label element also carries the reference-range text, so the input is
     // addressed through its stable id.
     await screen.findByRole('heading', { name: /Right heart/i });

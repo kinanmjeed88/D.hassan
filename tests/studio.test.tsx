@@ -5,6 +5,7 @@ import { useStudio } from '@/ui/hooks/useStudio';
 import type { PlatformAdapter } from '@/platform/types';
 import { readBackupArchive } from '@/core/backup';
 import type { EchoReport } from '@/core/report';
+import { strFromU8, unzipSync } from 'fflate';
 
 /** In-memory platform double that records everything the app persists. */
 function createPlatform() {
@@ -243,6 +244,62 @@ describe('useStudio', () => {
     const reloaded = renderHook(() => useStudio({ platform }));
     await waitFor(() => expect(reloaded.result.current.state.busy).toBe(false));
     expect(reloaded.result.current.state.settings.language).toBe('ar');
+  });
+
+  it('prints the configured clinic identity in the Word export', async () => {
+    const { platform, saved } = createPlatform();
+    const { result } = renderHook(() => useStudio({ platform }));
+    await waitFor(() => expect(result.current.state.busy).toBe(false));
+
+    await act(async () => {
+      await result.current.actions.updateSettings({
+        clinic: {
+          ...result.current.state.settings.clinic,
+          doctorName: 'Dr. Hassan A. Ajeel',
+          reportTitle: 'Echocardiography Study',
+        },
+      });
+    });
+
+    // The profile survives a reload, in its own settings row.
+    const stored = await new SettingsRepository().getAll();
+    expect(stored['clinic']).toMatchObject({ doctorName: 'Dr. Hassan A. Ajeel' });
+
+    act(() => result.current.actions.createReport());
+    act(() =>
+      result.current.actions.patchReport((current) => ({
+        ...current,
+        patient: { ...current.patient, name: 'Ahmad Ali' },
+      })),
+    );
+    await act(async () => {
+      await result.current.actions.exportWord();
+    });
+
+    expect(saved).toHaveLength(1);
+    const xml = strFromU8(unzipSync(saved[0]!.bytes)['word/document.xml']!);
+    expect(xml).toContain('Dr. Hassan A. Ajeel');
+    expect(xml).toContain('Echocardiography Study');
+  });
+
+  it('includes the clinic identity in backups and restores it', async () => {
+    const { platform, backups } = createPlatform();
+    const { result } = renderHook(() => useStudio({ platform }));
+    await waitFor(() => expect(result.current.state.busy).toBe(false));
+
+    await act(async () => {
+      await result.current.actions.updateSettings({
+        clinic: { ...result.current.state.settings.clinic, doctorName: 'Dr. Backup Test' },
+      });
+    });
+    await act(async () => {
+      await result.current.actions.createBackup();
+    });
+
+    const bundle = readBackupArchive(backups[0]!.bytes);
+    expect(bundle.manifest.settings.values['clinic']).toMatchObject({
+      doctorName: 'Dr. Backup Test',
+    });
   });
 
   it('deletes and duplicates reports', async () => {

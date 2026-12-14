@@ -26,7 +26,6 @@ export const STRINGS: Dictionary = {
   parameters: { en: 'Parameter values', ar: 'قيم القياسات' },
   narrative: { en: 'Report', ar: 'التقرير' },
   conclusion: { en: 'Conclusion', ar: 'الاستنتاج' },
-  preview: { en: 'Preview', ar: 'المعاينة' },
   exportWord: { en: 'Export Word', ar: 'تصدير Word' },
   exportImage: { en: 'Export image', ar: 'تصدير صورة' },
   save: { en: 'Save', ar: 'حفظ' },
@@ -83,14 +82,26 @@ export const STRINGS: Dictionary = {
   openFolder: { en: 'Open folder', ar: 'فتح المجلد' },
   documentTitle: { en: 'Echocardiography report', ar: 'تقرير تخطيط صدى القلب' },
   fillMode: { en: 'Fill mode', ar: 'طريقة الملء' },
+  modePreview: { en: 'Page image', ar: 'صورة الصفحة' },
   modeSheet: { en: 'Fill on page', ar: 'الكتابة على الصفحة' },
   modeForm: { en: 'Form only', ar: 'النموذج فقط' },
-  resizeHint: {
-    en: 'Drag the bar at the bottom of a box to stretch it',
-    ar: 'اسحب الشريط أسفل الصندوق لتمديده',
-  },
   boxHeight: { en: 'Height', ar: 'الارتفاع' },
-  pageView: { en: 'Printed page', ar: 'الصفحة المطبوعة' },
+  clinicIdentity: { en: 'Clinic identity', ar: 'بيانات الطبيب والترويسة' },
+  clinicIdentityHint: {
+    en: 'Printed on every report and export',
+    ar: 'تُطبع على كل تقرير وكل تصدير',
+  },
+  chooseLogo: { en: 'Add logo / icon', ar: 'إضافة صورة أو أيقونة' },
+  replaceLogo: { en: 'Replace image', ar: 'تغيير الصورة' },
+  removeLogo: { en: 'Remove image', ar: 'إزالة الصورة' },
+  logoHint: {
+    en: 'PNG or JPG, up to 1.4 MB. Printed centred above the header.',
+    ar: 'PNG أو JPG بحد أقصى 1.4 ميغابايت. تُطبع في وسط أعلى الترويسة.',
+  },
+  restoreIdentityDefaults: {
+    en: 'Restore signed wording',
+    ar: 'استعادة النص الأصلي',
+  },
 };
 
 export function t(key: keyof typeof STRINGS, language: Language): string {

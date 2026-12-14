@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildPatientFolders, searchReports, type PatientFolder } from '@/core/archive';
 import { createBackupArchive, readBackupArchive } from '@/core/backup';
 import { createEmptyReport, parseReport, withFilterFindings, type EchoReport } from '@/core/report';
-import { normaliseSettings, type AppSettings } from '@/core/settings';
+import { normaliseSettings, settingsToRecord, type AppSettings } from '@/core/settings';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { packReportDocx } from '@/core/docx/buildReportDocx';
 import { ReportRepository, SettingsRepository } from '@/services/database';
@@ -260,7 +260,10 @@ export function useStudio(options: UseStudioOptions): Studio {
       const next = normaliseSettings({ ...settings, ...patch });
       setSettings(next);
       try {
-        await settingsRepository.setMany({ ...next });
+        // One row per setting keeps partial writes atomic; the clinic profile is
+        // a nested document, so it is stored under its own key.
+        const { clinic, ...flat } = settingsToRecord(next);
+        await settingsRepository.setMany({ ...flat, clinic });
       } catch (error) {
         notify('error', `settings-failed: ${message(error)}`);
       }
@@ -359,7 +362,9 @@ export function useStudio(options: UseStudioOptions): Studio {
     try {
       const { bytes } = createBackupArchive({
         reports,
-        settings: { ...settings },
+        // Flattened through the settings serialiser so the nested clinic profile
+        // is stored by value, exactly as it is persisted on the device.
+        settings: settingsToRecord(settings),
         appVersion: APP_VERSION,
         createdAt: now(),
       });
@@ -440,6 +445,7 @@ async function defaultDocx(report: EchoReport, settings: AppSettings): Promise<U
   return packReportDocx(report, {
     language: settings.language,
     boxHeights: report.boxHeights ?? undefined,
+    clinic: settings.clinic,
   });
 }
 
@@ -453,6 +459,7 @@ async function defaultImage(
     scale: settings.imageScale,
     format: extension,
     boxHeights: report.boxHeights ?? undefined,
+    clinic: settings.clinic,
   });
   return { bytes: await blobToUint8(rendered.blob), extension };
 }

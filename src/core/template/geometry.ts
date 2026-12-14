@@ -13,6 +13,8 @@
  * metrics — the widths below are what the eye sees in the reference.
  */
 
+import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
+
 export const TEMPLATE_WIDTH = 1387;
 export const TEMPLATE_HEIGHT = 1962;
 /** CSS px per millimetre at the template's native scale (A4 width 210 mm). */
@@ -47,32 +49,78 @@ export interface TextSpec {
   readonly arabic: boolean;
 }
 
-/** Centred header block. Ink bands measured on the reference sheet. */
+/**
+ * Centred header block. Ink bands measured on the reference sheet.
+ *
+ * The strings below are only the *defaults* of the identity block (the painter
+ * and the Word writer read `ClinicProfile`, which the clinician edits in
+ * Settings); the targets stay here because they describe the paper.
+ */
 export const HEADER = {
-  doctorLabel: { text: 'الدكتور', baseline: 101, baseSizePt: 12, targetWidth: 55, arabic: true },
-  doctorName: { text: 'حسن علي عجيل', baseline: 157, baseSizePt: 20, targetWidth: 214, arabic: true },
+  doctorLabel: {
+    text: DEFAULT_CLINIC_PROFILE.doctorTitle,
+    baseline: 101,
+    baseSizePt: 12,
+    targetWidth: 55,
+    arabic: true,
+  },
+  doctorName: {
+    text: DEFAULT_CLINIC_PROFILE.doctorName,
+    baseline: 157,
+    baseSizePt: 20,
+    targetWidth: 214,
+    arabic: true,
+  },
   specialty: {
-    text: 'اختصاص دقيق بأمراض القلب وقسطرة الشرايين',
+    text: DEFAULT_CLINIC_PROFILE.specialty,
     baseline: 196,
     baseSizePt: 13,
     targetWidth: 415,
     arabic: true,
   },
   boardLine: {
-    text: 'F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.',
+    text: DEFAULT_CLINIC_PROFILE.boardLine,
     baseline: 237,
     baseSizePt: 12,
     targetWidth: 411,
     arabic: false,
   },
   reportTitle: {
-    text: 'Echocardiography Report',
+    text: DEFAULT_CLINIC_PROFILE.reportTitle,
     baseline: 287,
     baseSizePt: 17,
     targetWidth: 361,
     arabic: false,
   },
 } as const satisfies Record<string, TextSpec>;
+
+/**
+ * Space reserved for an optional logo / icon in the header.
+ *
+ * The logo is centred on the header's axis and printed *above* the identity
+ * lines, inside the blank band that runs from the top margin (`top`) to just
+ * above the "الدكتور" line. The type sizes are unaffected — the picture occupies
+ * the empty strip the sheet already has.
+ *
+ * The band currently has no spare height (the identity block starts at y = 66
+ * on the measured reference), so `maxHeight` is the band's own height: a logo
+ * is scaled down to fit instead of pushing the text down.
+ */
+export const HEADER_LOGO = {
+  centerX: TEMPLATE_WIDTH / 2,
+  /** Top of the band a logo may occupy. */
+  top: 10,
+  /**
+   * Bottom of the band. The "الدكتور" ascenders reach ≈ y82, so the band stops
+   * below them: the picture can never touch the type, and the identity block
+   * keeps the exact position measured on the reference sheet.
+   */
+  bottom: 76,
+  maxWidth: 300,
+  maxHeight: 66,
+  /** Shortest edge a logo may be squeezed into (keeps a wide banner legible). */
+  minHeight: 18,
+} as const;
 
 /**
  * Patient grid: two value tables with the labels between / right of them.
@@ -112,6 +160,8 @@ export const PARAMETER_TABLE = {
   rows: [574, 630, 686, 742, 801] as const,
   borderWeight: 1,
   labelSizePt: 11.5,
+  /** Type size of a captured value; the cell shrinks it if it would overflow. */
+  valueSizePt: 13,
   labelPadding: 14,
   /** Print order of the sheet: [left column, right column] per row. */
   layout: [
@@ -120,14 +170,6 @@ export const PARAMETER_TABLE = {
     ['lvesd', 'pasp'],
     ['ivsd', null],
   ] as const,
-  /**
-   * Rule printed inside a value cell while it is still empty. The reference
-   * sheet draws a fixed 121 px line starting 14 px into the cell, not a
-   * full-width rule.
-   */
-  valueRule: { startOffset: 14, width: 121, baselineOffsetFromRowTop: 32 },
-  /** Unit printed after the rule of the PASP cell (keyed by field id). */
-  units: { pasp: 'mmHg' } as Record<string, string>,
 } as const;
 
 /** Section headings. Widths measured so the type matches the reference. */

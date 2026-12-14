@@ -1,3 +1,14 @@
+import { useState } from 'react';
+import {
+  CLINIC_LOGO_MAX_CHARS,
+  DEFAULT_CLINIC_PROFILE,
+  clinicLogoDataUrl,
+  decodeBase64,
+  normaliseLogo,
+  readImageSize,
+  type ClinicLogo,
+  type ClinicProfile,
+} from '@/core/clinic';
 import { IMAGE_SCALE_MAX, IMAGE_SCALE_MIN, type AppSettings } from '@/core/settings';
 import { t, type Language } from '@/ui/i18n';
 
@@ -13,6 +24,9 @@ export interface SettingsPanelProps {
   readonly onExportAll: () => void;
 }
 
+/** Largest logo accepted, in bytes (base64 grows ~4/3, kept well under 2 MB). */
+const MAX_LOGO_BYTES = 1_400_000;
+
 export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
   const { settings, language, platformKind } = props;
   const scale = settings.imageScale;
@@ -20,6 +34,8 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
 
   return (
     <div className="settings-panel">
+      <ClinicIdentitySection settings={settings} language={language} onChange={props.onChange} />
+
       <section className="settings-group">
         <h2>{t('language', language)}</h2>
         <div className="segmented" role="radiogroup" aria-label={t('language', language)}>
@@ -145,4 +161,174 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
       </section>
     </div>
   );
+}
+
+// -------------------------------------------------------------- identity
+const IDENTITY_FIELDS = [
+  { key: 'doctorTitle', labelEn: '“Doctor” line', labelAr: 'سطر «الدكتور»', size: 'narrow' },
+  { key: 'doctorName', labelEn: "Doctor's name", labelAr: 'اسم الطبيب', size: 'wide' },
+  { key: 'specialty', labelEn: 'Specialty', labelAr: 'الاختصاص', size: 'wide' },
+  { key: 'boardLine', labelEn: 'Board / degrees', labelAr: 'الشهادات والدرجات', size: 'wide' },
+  { key: 'reportTitle', labelEn: 'Report title', labelAr: 'عنوان التقرير', size: 'wide' },
+] as const;
+
+interface ClinicIdentitySectionProps {
+  readonly settings: AppSettings;
+  readonly language: Language;
+  readonly onChange: (patch: Partial<AppSettings>) => void;
+}
+
+/**
+ * The doctor / clinic block printed on every page, editable in one place.
+ *
+ * Every field falls back to the signed template's wording when left empty, and
+ * both the PNG/Word exports and the on-screen sheet read the same profile, so a
+ * change here is what the next report prints.
+ */
+function ClinicIdentitySection({ settings, language, onChange }: ClinicIdentitySectionProps): JSX.Element {
+  const clinic = settings.clinic;
+  const [logoError, setLogoError] = useState<string | null>(null);
+
+  const patchClinic = (patch: Partial<ClinicProfile>): void => {
+    onChange({ clinic: { ...clinic, ...patch } });
+  };
+
+  const applyLogo = (logo: ClinicLogo | null): void => {
+    patchClinic({ logo });
+  };
+
+  const onPickLogo = (file: File | undefined): void => {
+    // Reading and decoding are both asynchronous; the guard below keeps the
+    // stored logo valid even if the user closes the panel immediately.
+    if (!file) return;
+    setLogoError(null);
+    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
+      setLogoError(language === 'ar' ? 'اختر صورة PNG أو JPG فقط.' : 'Choose a PNG or JPG image only.');
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setLogoError(
+        language === 'ar' ? 'حجم الصورة كبير جداً (الحد 1.4 ميغابايت).' : 'Image is too large (1.4 MB limit).',
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () =>
+      setLogoError(language === 'ar' ? 'تعذر قراءة الملف.' : 'The file could not be read.');
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const logo = logoFromDataUrl(dataUrl, file.type);
+      if (!logo) {
+        setLogoError(
+          language === 'ar'
+            ? 'تعذر تحميل الصورة. جرّب صورة أخرى.'
+            : 'That image could not be loaded. Try another file.',
+        );
+        return;
+      }
+      applyLogo(logo);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  return (
+    <section className="settings-group clinic-group">
+      <div className="card-title-row">
+        <h2>{t('clinicIdentity', language)}</h2>
+        <span className="muted">{t('clinicIdentityHint', language)}</span>
+      </div>
+
+      <div className="clinic-fields">
+        {IDENTITY_FIELDS.map((field) => (
+          <label className={`form-field${field.size === 'narrow' ? ' is-narrow' : ''}`} key={field.key}>
+            <span>{language === 'ar' ? field.labelAr : field.labelEn}</span>
+            <input
+              type="text"
+              dir={/[a-zA-Z]/.test(clinic[field.key]) ? 'ltr' : 'rtl'}
+              value={clinic[field.key]}
+              placeholder={DEFAULT_CLINIC_PROFILE[field.key]}
+              onChange={(event) => patchClinic({ [field.key]: event.target.value } as Partial<ClinicProfile>)}
+            />
+          </label>
+        ))}
+      </div>
+
+      <div className="clinic-logo">
+        <div className="clinic-logo-preview">
+          {clinic.logo ? (
+            <img src={clinicLogoDataUrl(clinic.logo)} alt="" />
+          ) : (
+            <span className="muted">
+              {language === 'ar' ? 'لا توجد صورة — ترويسة نصية' : 'No image — text header'}
+            </span>
+          )}
+        </div>
+        <div className="clinic-logo-actions">
+          {/*
+            The file input is rendered inside its own label so a click/keyboard
+            activation reaches it without a scripted `.click()` on a hidden node.
+          */}
+          <label className="button small clinic-logo-pick">
+            <input
+              type="file"
+              accept="image/png,image/jpeg"
+              className="sr-only"
+              aria-label={t('chooseLogo', language)}
+              onChange={(event) => {
+                onPickLogo(event.target.files?.[0]);
+                // Allows picking the same file again after removing it.
+                event.target.value = '';
+              }}
+            />
+            <span>{clinic.logo ? t('replaceLogo', language) : t('chooseLogo', language)}</span>
+          </label>
+          {clinic.logo ? (
+            <button type="button" className="button ghost small" onClick={() => applyLogo(null)}>
+              {t('removeLogo', language)}
+            </button>
+          ) : null}
+          <p className="hint">{t('logoHint', language)}</p>
+        </div>
+      </div>
+
+      {logoError ? (
+        <p className="field-error" role="alert">
+          {logoError}
+        </p>
+      ) : null}
+
+      <div className="button-row">
+        <button
+          type="button"
+          className="button ghost small"
+          onClick={() => onChange({ clinic: signedTemplate() })}
+        >
+          {t('restoreIdentityDefaults', language)}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** The signed template's identity block: text lines only, no logo. */
+function signedTemplate(): ClinicProfile {
+  return { ...DEFAULT_CLINIC_PROFILE, logo: null };
+}
+
+/**
+ * Validates a picked image and derives its intrinsic size from the file header.
+ *
+ * Reading the PNG/JPEG header keeps the whole path synchronous and deterministic
+ * (and testable without a decoder); `normaliseLogo` then rejects anything that
+ * must not be stored, so the caller can show a message instead of printing a
+ * blank box.
+ */
+export function logoFromDataUrl(dataUrl: string, mimeType: string): ClinicLogo | null {
+  const match = /^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!match) return null;
+  const payload = match[2] ?? '';
+  if (payload.length > CLINIC_LOGO_MAX_CHARS) return null;
+  const size = readImageSize(decodeBase64(payload));
+  if (!size) return null;
+  return normaliseLogo({ mimeType, data: payload, width: size.width, height: size.height });
 }

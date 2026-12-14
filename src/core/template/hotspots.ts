@@ -28,6 +28,10 @@ export interface CellHotspot {
   readonly kind: 'patient' | 'parameter';
   /** Region in template author space. */
   readonly box: Box;
+  /**
+   * Edge the entry starts from. Every cell of the sheet is filled from the
+   * right (the document is Arabic), including numeric measurements.
+   */
   readonly align: 'left' | 'right';
   readonly fontSizePx: number;
   readonly label: string;
@@ -71,7 +75,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.age',
       kind: 'patient',
       box: { x: leftBox.x, y: top, width: leftBox.width, height: halfHeight },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Age',
     },
@@ -79,7 +83,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.studyDate',
       kind: 'patient',
       box: { x: leftBox.x, y: rowDivider, width: leftBox.width, height: bottom - rowDivider },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Study date',
     },
@@ -87,7 +91,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.name',
       kind: 'patient',
       box: { x: rightBox.x, y: top, width: rightBox.width, height: halfHeight },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Patient name',
     },
@@ -95,7 +99,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
       key: 'patient.referredBy',
       kind: 'patient',
       box: { x: rightBox.x, y: rowDivider, width: rightBox.width, height: bottom - rowDivider },
-      align: 'left',
+      align: 'right',
       fontSizePx: ptToPx(PATIENT_GRID.valueSizePt),
       label: 'Referring physician',
     },
@@ -118,7 +122,7 @@ export function templateHotspots(options: HotspotOptions = {}): TemplateHotspots
         key: `field.${fieldId}`,
         kind: 'parameter',
         box: { x: start, y: rowTop + 2, width: end - start, height: rowBottom - rowTop - 4 },
-        align: 'left',
+        align: 'right',
         fontSizePx: ptToPx(13),
         // Screen-reader name; the printed label is already on the sheet.
         label: printedLabel(fieldId),

@@ -35,6 +35,12 @@ describe('templateHotspots — cells', () => {
     expect(name.box.y).toBe(PATIENT_GRID.top);
   });
 
+  it('fills every cell from its right edge', () => {
+    // The sheet is an Arabic document: entries start at the right, including
+    // the numeric measurements and the day-first study date.
+    for (const cell of cells) expect(cell.align).toBe('right');
+  });
+
   it('exposes the seven printable parameters', () => {
     const parameterKeys = cells.filter((cell) => cell.kind === 'parameter').map((cell) => cell.key);
     expect(parameterKeys).toEqual([

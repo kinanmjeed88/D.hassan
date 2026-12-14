@@ -66,9 +66,10 @@ describe('packReportDocx', () => {
   it('prints captured values with units and the summary fields of the filter', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
     expect(xml).toContain('58 %');
+    expect(xml).toContain('28 mmHg');
     expect(xml).toContain('50 mm');
-    expect(xml).toContain('28');
-    expect(xml).toContain('mmHg');
+    // Unmeasured cells stay empty: no ruled write-on underline is printed.
+    expect(xml).not.toContain('<w:u ');
     // Printed labels match the doctor's sheet, not the catalogue's long names.
     expect(xml).toContain('LVEF');
     expect(xml).toContain('LA Dimension');
@@ -133,6 +134,46 @@ describe('packReportDocx', () => {
     expect(xml).toContain('Parameter Values');
     expect(xml).toContain('Report');
     expect(xml).toContain('Conclusion');
+  });
+});
+
+describe('configurable clinic identity', () => {
+  const clinic = {
+    doctorTitle: 'Prof. Dr.',
+    doctorName: 'Hassan A. Ajeel',
+    specialty: 'Interventional Cardiology',
+    boardLine: 'F.A.C.C. - M.B.Ch.B.',
+    reportTitle: 'Echocardiography Study',
+    logo: null,
+  };
+
+  it('prints the identity the clinician configured', async () => {
+    const xml = documentXml(await packReportDocx(buildReport(), { clinic }));
+    expect(xml).toContain('Prof. Dr.');
+    expect(xml).toContain('Hassan A. Ajeel');
+    expect(xml).toContain('Interventional Cardiology');
+    expect(xml).toContain('F.A.C.C.');
+    expect(xml).toContain('Echocardiography Study');
+    expect(xml).not.toContain('حسن علي عجيل');
+  });
+
+  it('embeds the configured logo instead of a text-only header', async () => {
+    // 1 × 1 transparent PNG.
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const bytes = await packReportDocx(buildReport(), {
+      clinic: { ...clinic, logo: { mimeType: 'image/png', data: png, width: 64, height: 64 } },
+    });
+    const files = unzipSync(bytes);
+    expect(Object.keys(files).filter((name) => name.startsWith('word/media/')).length).toBeGreaterThan(0);
+    // The text identity block is still printed below the picture.
+    expect(strFromU8(files['word/document.xml']!)).toContain('Hassan A. Ajeel');
+  });
+
+  it('writes the patient entries and measurements from the right edge', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    // Every value paragraph is right-justified; count them against the table.
+    expect(xml.match(/<w:jc w:val="right"\/>/g)?.length ?? 0).toBeGreaterThanOrEqual(11);
   });
 });
 

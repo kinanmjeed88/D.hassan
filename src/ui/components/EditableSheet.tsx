@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EchoReport } from '@/core/report';
+import type { ClinicProfile } from '@/core/clinic';
+import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 import { paintTemplate } from '@/core/template/paint';
 import { templateLayout } from '@/core/template/layout';
 import { templateHotspots, type HotspotKey, type ResizableBoxKey } from '@/core/template/hotspots';
 import { RESIZE, TEMPLATE_WIDTH } from '@/core/template/geometry';
 import { clampBoxHeight as clampHeight } from '@/core/template/hotspots';
+import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
 import type { Language } from '@/ui/i18n';
 
 export interface BoxHeights {
@@ -16,28 +19,36 @@ export interface SheetCanvasProps {
   readonly report: EchoReport;
   readonly boxHeights: BoxHeights;
   readonly narrative: { readonly report: string; readonly conclusion: string };
+  /** Doctor / clinic identity block printed at the top of the page. */
+  readonly clinic?: ClinicProfile;
 }
 
 /**
  * The printed sheet itself: painted once at the template's native resolution and
  * scaled by CSS, so it stays sharp at every zoom level and identical to export.
+ *
+ * A logo is decoded asynchronously, so the canvas subscribes to the image cache
+ * and repaints exactly once when the picture becomes available.
  */
-export function SheetCanvas({ report, boxHeights, narrative }: SheetCanvasProps): JSX.Element {
+export function SheetCanvas({ report, boxHeights, narrative, clinic }: SheetCanvasProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [logoRevision, setLogoRevision] = useState(0);
+
+  useEffect(() => subscribeToClinicImages(() => setLogoRevision((value) => value + 1)), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const layout = templateLayout(
       { ...report, reportText: narrative.report, conclusion: narrative.conclusion },
-      { boxHeights },
+      { boxHeights, clinic },
     );
     canvas.width = layout.width;
     canvas.height = layout.height;
     const context = canvas.getContext('2d');
     if (!context) return;
-    paintTemplate(context as never, layout, { scale: 1 });
-  }, [boxHeights, narrative.conclusion, narrative.report, report]);
+    paintTemplate(context as never, layout, { scale: 1, images: clinicImageCache() });
+  }, [boxHeights, clinic, logoRevision, narrative.conclusion, narrative.report, report]);
 
   return <canvas ref={canvasRef} className="sheet-canvas" aria-hidden="true" />;
 }
@@ -47,6 +58,12 @@ export interface EditableSheetProps {
   readonly language: Language;
   readonly boxHeights: BoxHeights;
   readonly narrative: { readonly report: string; readonly conclusion: string };
+  readonly clinic?: ClinicProfile;
+  /**
+   * `true` shows the resize handles and the fill-in hint (the "write on the
+   * page" workspace). `false` is the clean page: the sheet and its inputs only.
+   */
+  readonly chrome?: boolean;
   readonly onBoxHeightsChange: (next: BoxHeights) => void;
   readonly onPatientChange: (patch: {
     name?: string;
@@ -63,8 +80,9 @@ export interface EditableSheetProps {
  *
  * The template is painted onto a canvas at its native resolution and transparent
  * inputs are positioned exactly over its cells, so the clinician types straight
- * onto the sheet. Both free-text boxes expose a grab handle that resizes them by
- * dragging (or with the arrow keys), which also changes the printed page height.
+ * onto the sheet. Every cell is entered from its right edge (Arabic document).
+ * The free-text boxes expose a grab handle when `chrome` is on; dragging it (or
+ * the arrow keys) resizes the box and the printed page along with it.
  */
 export function EditableSheet(props: EditableSheetProps): JSX.Element {
   const {
@@ -72,6 +90,8 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     language,
     boxHeights,
     narrative,
+    clinic,
+    chrome = true,
     onBoxHeightsChange,
     onPatientChange,
     onFindingChange,
@@ -184,7 +204,12 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <SheetCanvas report={report} boxHeights={boxHeights} narrative={narrative} />
+      <SheetCanvas
+        report={report}
+        boxHeights={boxHeights}
+        narrative={narrative}
+        clinic={clinic ?? DEFAULT_CLINIC_PROFILE}
+      />
 
       {hotspots.cells.map((cell) => (
         <input
@@ -199,9 +224,9 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           }}
           value={cellValue(cell.key)}
           aria-label={cell.label}
-          inputMode={
-            cell.key === 'patient.age' ? 'numeric' : cell.key === 'patient.studyDate' ? 'numeric' : 'text'
-          }
+          inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
+          // The native picker keeps the stored ISO value valid; CSS anchors its
+          // segments to the cell's right edge like every other entry.
           type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
           onChange={(event) => setCell(cell.key, event.target.value)}
         />
@@ -237,36 +262,38 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
       />
 
-      {hotspots.handles.map((handle) => (
-        <div
-          key={handle.key}
-          className={`sheet-resize${dragging === handle.key ? ' is-active' : ''}`}
-          style={{
-            left: percent(handle.box.x, TEMPLATE_WIDTH),
-            top: percent(handle.box.y + RESIZE.handleHeight / 2, hotspots.pageHeight),
-            width: percent(handle.box.width, TEMPLATE_WIDTH),
-          }}
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label={
-            language === 'ar'
-              ? `تغيير ارتفاع ${handle.key === 'report' ? 'التقرير' : 'الاستنتاج'}`
-              : `Resize ${handle.key} area`
-          }
-          aria-valuenow={Math.round(handle.height)}
-          aria-valuemin={RESIZE.minHeight}
-          tabIndex={0}
-          onPointerDown={(event) => startDrag(handle.key, event)}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-            event.preventDefault();
-            const step = event.shiftKey ? RESIZE.pageStep : RESIZE.step;
-            nudge(handle.key, event.key === 'ArrowDown' ? step : -step);
-          }}
-        >
-          <span className="sheet-resize-grip" aria-hidden="true" />
-        </div>
-      ))}
+      {chrome
+        ? hotspots.handles.map((handle) => (
+            <div
+              key={handle.key}
+              className={`sheet-resize${dragging === handle.key ? ' is-active' : ''}`}
+              style={{
+                left: percent(handle.box.x, TEMPLATE_WIDTH),
+                top: percent(handle.box.y + RESIZE.handleHeight / 2, hotspots.pageHeight),
+                width: percent(handle.box.width, TEMPLATE_WIDTH),
+              }}
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={
+                language === 'ar'
+                  ? `تغيير ارتفاع ${handle.key === 'report' ? 'التقرير' : 'الاستنتاج'}`
+                  : `Resize ${handle.key} area`
+              }
+              aria-valuenow={Math.round(handle.height)}
+              aria-valuemin={RESIZE.minHeight}
+              tabIndex={0}
+              onPointerDown={(event) => startDrag(handle.key, event)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                event.preventDefault();
+                const step = event.shiftKey ? RESIZE.pageStep : RESIZE.step;
+                nudge(handle.key, event.key === 'ArrowDown' ? step : -step);
+              }}
+            >
+              <span className="sheet-resize-grip" aria-hidden="true" />
+            </div>
+          ))
+        : null}
     </div>
   );
 }

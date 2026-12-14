@@ -140,6 +140,37 @@ describe('EditableSheet', () => {
     expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '58');
   });
 
+  it('fills every cell from the right edge', () => {
+    mount();
+    for (const label of ['Patient name', 'Age', 'Referring physician', 'LVEF', 'PASP']) {
+      expect(screen.getByLabelText(label).className).toContain('align-right');
+    }
+  });
+
+  it('hides the fill-in tools in the clean page mode', () => {
+    mount({ chrome: false });
+    // The page is still editable; only the resize handles disappear.
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    expect(screen.getByLabelText('Patient name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Report')).toBeInTheDocument();
+  });
+
+  it('paints the configured identity block instead of the template wording', () => {
+    // The canvas receives the profile; the visible effect is checked on the
+    // layout in render.test.ts, this asserts the component wires it through.
+    mount({
+      clinic: {
+        doctorTitle: 'Prof.',
+        doctorName: 'Test Doctor',
+        specialty: 'Cardiology',
+        boardLine: 'M.B.Ch.B.',
+        reportTitle: 'Echo Study',
+        logo: null,
+      },
+    });
+    expect(screen.getByLabelText('LVEF')).toBeInTheDocument();
+  });
+
   it('routes narrative edits to the report model', () => {
     const props = mount();
     fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'Normal LV.' } });

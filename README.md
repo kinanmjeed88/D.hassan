@@ -19,6 +19,22 @@ An offline-first echocardiography reporting studio shared by an **Android app** 
 
 Additional: bilingual UI (English / العربية with RTL), live severity grading per measurement, "export every report" batch on desktop, auto-save before export, privacy switch to omit the patient name from file names.
 
+### Editing model / نموذج التحرير
+
+| Mode (action bar)                     | What the clinician sees                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **Page image** (default)              | The printed page as an image, nothing else — no form, no options, no tools.                                              |
+| **Fill on page** (الكتابة على الصفحة) | The same page, editable in place: patient grid, measurements and both narrative boxes are typed directly onto the sheet. |
+| **Form only** (النموذج فقط)           | The labelled worksheet (patient, filters, parameters, narrative) beside a live read-only preview of the page.            |
+
+Every entry on the printed sheet is written **from the right**, matching the Arabic document: the patient grid values, the day-first study date and every measurement in `Parameter Values`. Empty measurement cells print nothing at all — the reference's ruled "write-on" line is gone.
+
+### Clinic identity (ترويسة التقرير)
+
+The doctor block printed on every page is editable in **Settings → Clinic identity**: the "الدكتور" line, the name, the specialty, the board/degree line and the report title. An optional **logo / icon** (PNG or JPG, up to 1.4 MB) can be added, replaced or removed; it is printed centred above the identity block, fitted to the header band with its aspect ratio preserved. The same profile drives the canvas sheet, the PNG/JPEG export and the Word export, and it is persisted with the settings and included in backups. Leaving a line empty restores the signed wording for that line.
+
+The defaults are exactly the signed reference sheet: **الدكتور حسن علي عجيل — اختصاص دقيق بأمراض القلب وقسطرة الشرايين — F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B. — Echocardiography Report**.
+
 ---
 
 ## Architecture
@@ -32,15 +48,16 @@ src/
     archive.ts        patient folders, month grouping, search
     backup.ts         zip backup writer / validating reader
     paths.ts          safe cross-platform file names
-    settings.ts       clamped settings model
+    clinic.ts         identity block + logo model (defaults, validation, PNG/JPEG size probe)
+    settings.ts       clamped settings model (includes the clinic identity)
     docx/             .docx generator (docx library)
     render/           resolution-independent layout + canvas painter
   data/          clinical catalogue: 30 parameters, 6 filters
-  services/      IndexedDB repositories, high-DPI image export
+  services/      IndexedDB repositories, high-DPI image export, offline logo decoder
   platform/      adapter boundary → browser / Capacitor(Android) / Electron(Windows)
   ui/            React components, i18n, state hook
 electron/        Windows shell (contextIsolation, no nodeIntegration)
-tests/           140 unit / integration / whole-app tests
+tests/           227 unit / integration / whole-app tests
 ```
 
 The rule that keeps this maintainable: **`src/core` never imports a platform API.** The UI, the Word writer, the canvas painter and both shells only speak to `core`; binary generation and persistence are injected, which is why the whole flow is testable without Electron, Android or a real canvas.
@@ -59,7 +76,7 @@ The rule that keeps this maintainable: **`src/core` never imports a platform API
 npm ci                 # install
 npm run dev            # vite dev server on 0.0.0.0:5173
 npm run verify         # typecheck + lint + format + tests + build
-npm test               # 140 tests
+npm test               # 227 tests
 ```
 
 > `npm ci` needs `ELECTRON_SKIP_BINARY_DOWNLOAD=1` in a network-restricted sandbox; CI downloads Electron normally.
@@ -96,7 +113,7 @@ Reference ranges follow ASE/EACVI adult chamber quantification (2015) and the 20
 
 | Workflow          | Trigger   | Output                                                                                       |
 | ----------------- | --------- | -------------------------------------------------------------------------------------------- |
-| `CI`              | push / PR | typecheck, lint, format check, 140 tests, production build + artefact checks                 |
+| `CI`              | push / PR | typecheck, lint, format check, 227 tests, production build + artefact checks                 |
 | `Android APK`     | push / PR | debug APK, verified to contain `AndroidManifest.xml`, `assets/public/index.html`, the banner |
 | `Windows Desktop` | push / PR | NSIS installer + portable exe, size-verified                                                 |
 

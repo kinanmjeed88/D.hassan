@@ -710,6 +710,30 @@ textarea {
   align-items: start;
 }
 
+/*
+ * Presentation modes.
+ *  - `mode-preview`: the printed page alone, centred, at the width of the
+ *    column it shares with the page frame (nothing else is rendered).
+ *  - `mode-sheet`: the editable page alone.
+ *  - `mode-form`: the labelled form beside the read-only page.
+ */
+.editor-grid.mode-preview,
+.editor-grid.mode-sheet {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.editor-grid.mode-preview .editor-page,
+.editor-grid.mode-sheet .editor-page {
+  width: 100%;
+  max-width: 900px;
+  min-width: 0;
+}
+
+.editor-grid.mode-preview .sheet {
+  cursor: default;
+}
+
 .editor-form {
   display: flex;
   flex-direction: column;
@@ -761,6 +785,20 @@ textarea {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 13px;
+  /*
+   * The entry order of the printed sheet: every value is typed from the right.
+   * The rule follows the interface direction, so in the English UI the form is
+   * then filled from the right exactly as the page is.
+   */
+  direction: rtl;
+}
+
+.patient-form .form-field input {
+  text-align: right;
+}
+
+.patient-form .form-field label {
+  text-align: right;
 }
 
 .form-field {
@@ -1135,25 +1173,6 @@ textarea {
   overscroll-behavior: contain;
 }
 
-.preview-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.preview-toolbar .toolbar-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
 .preview-page {
   position: relative;
   background: var(--white);
@@ -1170,53 +1189,6 @@ textarea {
   width: 100%;
   height: auto;
   touch-action: pan-y;
-}
-
-.preview-fallback {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 24px;
-  font-family: var(--font-doc);
-  text-align: center;
-}
-
-.preview-summary {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.preview-summary caption {
-  padding-bottom: 7px;
-  text-align: start;
-  font-size: 10.5px;
-  font-weight: 750;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
-.preview-summary th,
-.preview-summary td {
-  padding: 7px 9px;
-  border: 1px solid var(--ink-100);
-  text-align: start;
-}
-
-.preview-summary th {
-  width: 58%;
-  font-weight: 650;
-  background: var(--ink-50);
-}
-
-.preview-summary .is-abnormal td {
-  font-weight: 750;
-  color: var(--danger-600);
-}
-
-.preview-summary tfoot td {
-  color: var(--ink-400);
 }
 
 /* ============================================================ settings */
@@ -1236,6 +1208,62 @@ textarea {
   border: 1px solid var(--ink-100);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+}
+
+.clinic-group {
+  grid-column: 1 / -1;
+}
+
+.clinic-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.clinic-fields input {
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+}
+
+.clinic-logo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 4px;
+  flex-wrap: wrap;
+}
+
+.clinic-logo-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 150px;
+  height: 72px;
+  padding: 6px;
+  border: 1px dashed var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--ink-50);
+}
+
+.clinic-logo-preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.clinic-logo-pick {
+  cursor: pointer;
+  text-align: center;
+}
+
+.clinic-logo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
 }
 
 .settings-group h2 {
@@ -1419,8 +1447,7 @@ textarea {
   .topbar,
   .action-bar,
   .editor-form,
-  .toast,
-  .preview-toolbar {
+  .toast {
     display: none !important;
   }
 
@@ -1432,8 +1459,7 @@ textarea {
     display: block;
   }
 
-  .preview {
-    padding: 0;
+  .sheet {
     border: none;
     box-shadow: none;
     max-height: none;
@@ -1496,6 +1522,15 @@ textarea {
 }
 
 .sheet-cell.align-right {
+  text-align: right;
+}
+
+/*
+ * Every entry starts at the right edge of its cell: the sheet is an Arabic
+ * document. The native date picker is the one control that cannot follow the
+ * document direction, so its text is anchored explicitly.
+ */
+.sheet-cell.align-right[type='date'] {
   text-align: right;
 }
 
