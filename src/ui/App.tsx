@@ -6,7 +6,7 @@ import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
-import { useStudio } from '@/ui/hooks/useStudio';
+import { APP_VERSION, useStudio } from '@/ui/hooks/useStudio';
 import { ArchiveView } from '@/ui/components/ArchiveView';
 import { EditableSheet, type BoxHeights } from '@/ui/components/EditableSheet';
 import { SheetPreview } from '@/ui/components/SheetPreview';
@@ -15,12 +15,7 @@ import { ParameterGrid } from '@/ui/components/ParameterGrid';
 import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { isRtl, t } from '@/ui/i18n';
-import { APP_VERSION } from '@/ui/hooks/useStudio';
-import {
-  checkAndroidUpdate,
-  downloadAndInstallAndroidUpdate,
-  type AndroidUpdate,
-} from '@/platform/androidUpdater';
+import { checkAndroidUpdate, installAndroidUpdate, type AndroidUpdate } from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -492,7 +487,7 @@ export function App(): JSX.Element {
                 onClick={() => {
                   setInstallingUpdate(true);
                   setUpdateError(false);
-                  void downloadAndInstallAndroidUpdate(availableUpdate)
+                  void installAndroidUpdate(availableUpdate)
                     .catch(() => setUpdateError(true))
                     .finally(() => setInstallingUpdate(false));
                 }}

@@ -20,6 +20,11 @@ const config: CapacitorConfig = {
     androidScheme: 'https',
   },
   plugins: {
+    CapacitorUpdater: {
+      // Updates are checked and applied by the app using bundles attached to GitHub Releases.
+      autoUpdate: false,
+      statsUrl: '',
+    },
     SplashScreen: {
       launchShowDuration: 700,
       backgroundColor: '#0f766e',
