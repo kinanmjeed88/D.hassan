@@ -30,11 +30,11 @@
     "sheet:render": "tsx scripts/render-sheet.mjs"
   },
   "dependencies": {
-    "@capacitor-community/file-opener": "^7.0.1",
     "@capacitor/android": "7.6.11",
     "@capacitor/core": "7.6.11",
     "@capacitor/filesystem": "7.1.9",
     "@capacitor/share": "7.0.4",
+    "@capawesome/capacitor-app-update": "^7.2.0",
     "docx": "9.16.2",
     "fflate": "0.8.4",
     "idb": "8.0.4",

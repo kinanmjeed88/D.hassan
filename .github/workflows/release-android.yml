@@ -101,7 +101,7 @@ jobs:
 
       - name: Assemble signed release APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
 
       - name: Publish GitHub release
         env:
@@ -109,11 +109,13 @@ jobs:
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK"
+          test -s "$AAB"
           TAG="v${{ steps.version.outputs.version }}+${{ steps.version.outputs.build_number }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package.json
           git commit -m "chore(release): $TAG"
           git push origin HEAD:${GITHUB_REF_NAME}
-          gh release create "$TAG" "$APK" --title "Echo Report $TAG" --notes "Android release $TAG (build ${{ steps.version.outputs.build_number }})."
+          gh release create "$TAG" "$APK" "$AAB" --title "Echo Report $TAG" --notes "Android release $TAG (build ${{ steps.version.outputs.build_number }}). The signed AAB can be uploaded to Google Play to enable Play in-app updates."

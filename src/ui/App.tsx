@@ -15,12 +15,7 @@ import { ParameterGrid } from '@/ui/components/ParameterGrid';
 import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { isRtl, t } from '@/ui/i18n';
-import { APP_VERSION } from '@/ui/hooks/useStudio';
-import {
-  checkAndroidUpdate,
-  downloadAndInstallAndroidUpdate,
-  type AndroidUpdate,
-} from '@/platform/androidUpdater';
+import { checkAndroidUpdate, installAndroidUpdate, type AndroidUpdate } from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -48,7 +43,7 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     let active = true;
-    void checkAndroidUpdate(APP_VERSION)
+    void checkAndroidUpdate()
       .then((update) => {
         if (active) setAvailableUpdate(update);
       })
@@ -492,7 +487,7 @@ export function App(): JSX.Element {
                 onClick={() => {
                   setInstallingUpdate(true);
                   setUpdateError(false);
-                  void downloadAndInstallAndroidUpdate(availableUpdate)
+                  void installAndroidUpdate()
                     .catch(() => setUpdateError(true))
                     .finally(() => setInstallingUpdate(false));
                 }}
