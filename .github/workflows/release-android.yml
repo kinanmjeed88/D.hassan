@@ -104,6 +104,10 @@ jobs:
       - name: Assemble signed release APK and bundle
         working-directory: android
         shell: bash
+        env:
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if ! ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace > /tmp/gradle-release.log 2>&1; then
