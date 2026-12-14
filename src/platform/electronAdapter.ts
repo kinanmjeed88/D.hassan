@@ -1,0 +1,70 @@
+import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } from './types';
+
+/** Mirrors `window.echoBridge` exposed by `electron/preload.cjs`. */
+export interface EchoBridge {
+  readonly platform: 'desktop';
+  saveExport(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
+  saveBackup(fileName: string, data: Uint8Array): Promise<SaveResult>;
+  pickFile(accept: string): Promise<SavedFile | null>;
+  saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
+  revealPath(path: string): Promise<void>;
+  appVersion(): Promise<string>;
+}
+
+declare global {
+  interface Window {
+    echoBridge?: EchoBridge;
+  }
+}
+
+export function getBridge(): EchoBridge | null {
+  if (typeof window === 'undefined') return null;
+  return window.echoBridge ?? null;
+}
+
+/**
+ * Windows adapter. All filesystem work happens in the main process so the
+ * renderer keeps `nodeIntegration: false` and `contextIsolation: true`.
+ */
+export class ElectronAdapter implements PlatformAdapter {
+  readonly kind = 'desktop' as const;
+
+  constructor(private readonly bridge: EchoBridge) {}
+
+  static isAvailable(): boolean {
+    return getBridge() !== null;
+  }
+
+  async saveExport(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult> {
+    return this.guard(() => this.bridge.saveExport(fileName, bytes, mimeType));
+  }
+
+  async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
+    return this.guard(() => this.bridge.saveBackup(fileName, bytes));
+  }
+
+  async pickFile(accept: string): Promise<SavedFile | null> {
+    return this.guard(() => this.bridge.pickFile(accept));
+  }
+
+  async saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null> {
+    return this.guard(() => this.bridge.saveBatch(files));
+  }
+
+  async revealPath(path: string): Promise<void> {
+    await this.guard(() => this.bridge.revealPath(path));
+  }
+
+  appVersion(): Promise<string> {
+    return this.bridge.appVersion();
+  }
+
+  private async guard<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new PlatformError(message, message.includes('cancel') ? 'cancelled' : 'io');
+    }
+  }
+}

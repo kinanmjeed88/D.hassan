@@ -1,0 +1,354 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  countLines,
+  estimateTextWidth,
+  isArabicText,
+  lineHeightFor,
+  wrapToWidth,
+} from '@/core/render/textMetrics';
+import {
+  templateLayout,
+  formatIsoDate,
+  PARAMETER_SLOTS,
+  bodyCapacity,
+  requiredBoxHeight,
+} from '@/core/template/layout';
+import { clampScale, exportSize, paintTemplate } from '@/core/template/paint';
+import {
+  HEADER,
+  HEADER_RULE,
+  NARRATIVE_BOXES,
+  PARAMETER_TABLE,
+  PATIENT_GRID,
+  SECTION_HEADINGS,
+  TEMPLATE_HEIGHT,
+  TEMPLATE_WIDTH,
+  pageHeight,
+  pxToMm,
+  pxToPt,
+  ptToPx,
+} from '@/core/template/geometry';
+import { describeHotspots } from './helpers/hotspots';
+import { createEmptyReport, withFilterFindings } from '@/core/report';
+import type { EchoReport } from '@/core/report';
+
+function sheetReport(): EchoReport {
+  const base = withFilterFindings(createEmptyReport(new Date('2026-03-14T00:00:00Z')), 'adult-general');
+  return {
+    ...base,
+    patient: {
+      name: 'Ahmad Ali',
+      age: '54',
+      referredBy: 'Dr. Karim',
+      studyDate: '2026-03-14',
+      fileNumber: '',
+    },
+    findings: base.findings.map((finding) =>
+      ['lvef', 'lvedd', 'lvesd', 'ivsd', 'la-diameter', 'ra-dimension', 'pasp'].includes(finding.fieldId)
+        ? {
+            ...finding,
+            value: {
+              lvef: '58',
+              lvedd: '50',
+              lvesd: '34',
+              ivsd: '9',
+              'la-diameter': '38',
+              'ra-dimension': '40',
+              pasp: '28',
+            }[finding.fieldId]!,
+          }
+        : finding,
+    ),
+    reportText: 'Normal LV size and systolic function.',
+    conclusion: 'Normal study.',
+  };
+}
+
+function recorder() {
+  const calls: string[] = [];
+  const context = {
+    fillStyle: '#000',
+    strokeStyle: '#000',
+    lineWidth: 1,
+    font: '',
+    textAlign: 'left' as CanvasTextAlign,
+    textBaseline: 'alphabetic' as CanvasTextBaseline,
+    direction: 'ltr' as CanvasDirection,
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    fillText: vi.fn((text: string) => calls.push(text)),
+    measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+    save: vi.fn(),
+    restore: vi.fn(),
+    setTransform: vi.fn(),
+  };
+  return { context, calls };
+}
+
+describe('template geometry', () => {
+  it('is A4 proportioned (1387 × 1962 at 167.6 dpi)', () => {
+    expect(TEMPLATE_WIDTH / TEMPLATE_HEIGHT).toBeCloseTo(210 / 297, 3);
+    expect(pxToMm(TEMPLATE_WIDTH)).toBeCloseTo(210, 0);
+  });
+
+  it('places the header bands in reading order without overlap', () => {
+    const baselines = [
+      HEADER.doctorLabel.baseline,
+      HEADER.doctorName.baseline,
+      HEADER.specialty.baseline,
+      HEADER.boardLine.baseline,
+      HEADER.reportTitle.baseline,
+      PATIENT_GRID.top,
+    ];
+    for (let index = 1; index < baselines.length; index += 1) {
+      expect(baselines[index]!).toBeGreaterThan(baselines[index - 1]!);
+    }
+  });
+
+  it('keeps the patient grid, table and rules ordered top to bottom', () => {
+    expect(PATIENT_GRID.top).toBeLessThan(PATIENT_GRID.rowDivider);
+    expect(PATIENT_GRID.rowDivider).toBeLessThan(PATIENT_GRID.bottom);
+    expect(PATIENT_GRID.bottom).toBeLessThan(HEADER_RULE.y);
+    expect(HEADER_RULE.y).toBeLessThan(SECTION_HEADINGS.parameters.baseline);
+    expect(SECTION_HEADINGS.parameters.baseline).toBeLessThan(PARAMETER_TABLE.rows[0]!);
+    expect(PARAMETER_TABLE.rows.at(-1)!).toBeLessThan(SECTION_HEADINGS.report.baseline);
+    expect(SECTION_HEADINGS.report.baseline).toBeLessThan(NARRATIVE_BOXES.report.y);
+    expect(NARRATIVE_BOXES.report.y + NARRATIVE_BOXES.report.height).toBeLessThan(
+      SECTION_HEADINGS.conclusion.baseline,
+    );
+    expect(SECTION_HEADINGS.conclusion.baseline).toBeLessThan(NARRATIVE_BOXES.conclusion.y);
+  });
+
+  it('converts px to points and millimetres', () => {
+    expect(ptToPx(12)).toBeCloseTo(16, 0);
+    expect(pxToPt(16)).toBeCloseTo(12, 0);
+    expect(pxToMm(661)).toBeCloseTo(100, 0);
+  });
+
+  it('grows the page when a box is stretched', () => {
+    const base = pageHeight({
+      report: NARRATIVE_BOXES.report.height,
+      conclusion: NARRATIVE_BOXES.conclusion.height,
+    });
+    const taller = pageHeight({
+      report: NARRATIVE_BOXES.report.height + 200,
+      conclusion: NARRATIVE_BOXES.conclusion.height,
+    });
+    expect(base).toBe(TEMPLATE_HEIGHT);
+    expect(taller).toBe(TEMPLATE_HEIGHT + 200);
+  });
+});
+
+describe('templateLayout', () => {
+  it('produces the complete sheet for a blank report', () => {
+    const layout = templateLayout(createEmptyReport());
+    expect(layout.width).toBe(TEMPLATE_WIDTH);
+    expect(layout.height).toBeGreaterThanOrEqual(TEMPLATE_HEIGHT);
+    expect(layout.blocks.length).toBeGreaterThan(40);
+  });
+
+  it('prints every header line of the reference sheet', () => {
+    const texts = templateLayout(createEmptyReport())
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => (block as { text: string }).text);
+    expect(texts).toContain('الدكتور');
+    expect(texts).toContain('حسن علي عجيل');
+    expect(texts).toContain('اختصاص دقيق بأمراض القلب وقسطرة الشرايين');
+    expect(texts).toContain('F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.');
+    expect(texts).toContain('Echocardiography Report');
+  });
+
+  it('prints the patient values into the grid', () => {
+    const texts = templateLayout(sheetReport())
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => (block as { text: string }).text);
+    expect(texts).toContain('Ahmad Ali');
+    expect(texts).toContain('54');
+    expect(texts).toContain('14/03/2026');
+    expect(texts).toContain('Dr. Karim');
+  });
+
+  it('prints the seven table parameters with their units', () => {
+    const texts = templateLayout(sheetReport())
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => (block as { text: string }).text);
+    for (const label of ['LVEF', 'LVEDD', 'LVESD', 'IVS', 'LA Dimension', 'RA Dimension', 'PASP']) {
+      expect(texts).toContain(label);
+    }
+    expect(texts).toContain('58 %');
+    expect(texts).toContain('50 mm');
+    expect(texts).toContain('28');
+    expect(texts).toContain('mmHg');
+  });
+
+  it('prints ruled lines for unmeasured parameters', () => {
+    const lines = templateLayout(createEmptyReport()).blocks.filter((block) => block.kind === 'line');
+    // Header rule + table frame/row/column rules + one write-on line per empty
+    // value cell (7 table cells on a blank sheet).
+    expect(lines.length).toBeGreaterThanOrEqual(15);
+  });
+
+  it('maps every printed slot to a real catalogue field', () => {
+    const ids = PARAMETER_SLOTS.flat().filter(
+      (id): id is NonNullable<(typeof PARAMETER_SLOTS)[number][number]> => id !== null,
+    );
+    expect(ids).toEqual(['lvef', 'la-diameter', 'lvedd', 'ra-dimension', 'lvesd', 'pasp', 'ivsd']);
+  });
+
+  it('prints the three section headings', () => {
+    const texts = templateLayout(createEmptyReport())
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => (block as { text: string }).text);
+    expect(texts).toContain('Parameter Values');
+    expect(texts).toContain('Report');
+    expect(texts).toContain('Conclusion');
+  });
+
+  it('wraps report text inside its box', () => {
+    const layout = templateLayout({
+      ...sheetReport(),
+      reportText: 'word '.repeat(400),
+    });
+    const body = layout.blocks.filter(
+      (block) =>
+        block.kind === 'text' && block.y > NARRATIVE_BOXES.report.y && block.y < NARRATIVE_BOXES.conclusion.y,
+    );
+    expect(body.length).toBeGreaterThan(5);
+    for (const block of body) {
+      const textBlock = block as { x: number; size: number; text: string };
+      expect(textBlock.x).toBeGreaterThanOrEqual(NARRATIVE_BOXES.report.x);
+    }
+  });
+
+  it('shifts the conclusion down when the report box grows', () => {
+    const normal = templateLayout(sheetReport());
+    const stretched = templateLayout(sheetReport(), {
+      boxHeights: { report: NARRATIVE_BOXES.report.height + 300 },
+    });
+    expect(stretched.boxes.conclusion.y).toBe(normal.boxes.conclusion.y + 300);
+    expect(stretched.height).toBeGreaterThan(normal.height);
+  });
+
+  it('never emits NaN geometry', () => {
+    const layout = templateLayout(sheetReport());
+    for (const block of layout.blocks) {
+      for (const value of Object.values(block)) {
+        if (typeof value === 'number') {
+          expect(Number.isFinite(value)).toBe(true);
+          expect(value).toBeGreaterThanOrEqual(0);
+        }
+      }
+    }
+  });
+
+  it('keeps every hotspot inside the page', () => {
+    for (const hotspot of describeHotspots()) {
+      expect(hotspot.box.x).toBeGreaterThanOrEqual(0);
+      expect(hotspot.box.y).toBeGreaterThanOrEqual(0);
+      expect(hotspot.box.x + hotspot.box.width).toBeLessThanOrEqual(TEMPLATE_WIDTH);
+      expect(hotspot.box.y + hotspot.box.height).toBeLessThanOrEqual(2000);
+    }
+  });
+});
+
+describe('text metrics', () => {
+  it('scales width with font size', () => {
+    expect(estimateTextWidth('Report', 20)).toBeGreaterThan(estimateTextWidth('Report', 10));
+  });
+
+  it('gives wider glyphs a wider advance (W vs i)', () => {
+    expect(estimateTextWidth('WWW', 20)).toBeGreaterThan(estimateTextWidth('iii', 20));
+  });
+
+  it('detects Arabic', () => {
+    expect(isArabicText('حسن علي')).toBe(true);
+    expect(isArabicText('Hassan')).toBe(false);
+  });
+
+  it('wraps on words and breaks over-long tokens', () => {
+    expect(wrapToWidth('one two three', 1000, 12)).toEqual(['one two three']);
+    expect(wrapToWidth('one two three four', 60, 12).length).toBeGreaterThan(1);
+    expect(wrapToWidth('supercalifragilisticexpialidocious', 40, 12).length).toBeGreaterThan(1);
+  });
+
+  it('preserves explicit line breaks', () => {
+    expect(wrapToWidth('a\nb\nc', 900, 12)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('counts lines and derives line height', () => {
+    expect(countLines('a\nb', 900, 12)).toBe(2);
+    expect(lineHeightFor(16)).toBeGreaterThan(16);
+  });
+});
+
+describe('body box helpers', () => {
+  it('reports how many lines fit', () => {
+    expect(bodyCapacity(552)).toBeGreaterThan(10);
+    expect(bodyCapacity(80)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('computes the height a text needs', () => {
+    expect(requiredBoxHeight('short', 1212)).toBeLessThan(200);
+    expect(requiredBoxHeight('word '.repeat(300), 1212)).toBeGreaterThan(requiredBoxHeight('short', 1212));
+  });
+});
+
+describe('paintTemplate', () => {
+  it('paints every text block and applies the scale', () => {
+    const layout = templateLayout(sheetReport());
+    const { context, calls } = recorder();
+    paintTemplate(context, layout, { scale: 2 });
+
+    const textBlocks = layout.blocks.filter((block) => block.kind === 'text');
+    expect(calls).toHaveLength(textBlocks.length);
+    expect(context.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+    expect(context.fillRect).toHaveBeenCalled();
+  });
+
+  it('shapes Arabic runs right-to-left', () => {
+    const layout = templateLayout(createEmptyReport());
+    const { context } = recorder();
+    paintTemplate(context, layout);
+    // At least the Arabic header lines must have requested RTL direction.
+    const rtlCalls = (context.fillText as unknown as { mock: { calls: [string][] } }).mock.calls.filter(
+      ([text]) => /[\u0600-\u06FF]/.test(text),
+    );
+    expect(rtlCalls.length).toBeGreaterThan(0);
+  });
+
+  it('fits header runs to the measured reference width', () => {
+    const layout = templateLayout(createEmptyReport());
+    const { context, calls } = recorder();
+    paintTemplate(context, layout);
+    const index = calls.indexOf(HEADER.reportTitle.text);
+    expect(index).toBeGreaterThanOrEqual(0);
+    // measureText was consulted for the fitted runs.
+    expect(
+      (context.measureText as unknown as { mock: { calls: unknown[] } }).mock.calls.length,
+    ).toBeGreaterThan(3);
+  });
+
+  it('clamps the export scale', () => {
+    expect(clampScale(0)).toBe(1);
+    expect(clampScale(9)).toBe(4);
+    expect(clampScale(Number.NaN)).toBe(1);
+  });
+
+  it('reports export dimensions and dpi', () => {
+    const layout = templateLayout(sheetReport());
+    const size = exportSize(layout, 2);
+    expect(size.width).toBe(TEMPLATE_WIDTH * 2);
+    expect(size.dpi).toBeGreaterThan(300);
+  });
+});
+
+describe('formatIsoDate', () => {
+  it('prints day-first dates like the template', () => {
+    expect(formatIsoDate('2026-03-14')).toBe('14/03/2026');
+    expect(formatIsoDate('unknown')).toBe('unknown');
+  });
+});

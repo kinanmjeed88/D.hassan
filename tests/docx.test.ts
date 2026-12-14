@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { strFromU8, unzipSync } from 'fflate';
+import { formatDisplayDate, packReportDocx } from '@/core/docx/buildReportDocx';
+import { createEmptyReport, withFilterFindings } from '@/core/report';
+import type { EchoReport } from '@/core/report';
+
+function buildReport(): EchoReport {
+  let report = withFilterFindings(createEmptyReport(new Date('2026-03-14T09:00:00Z')), 'adult-general');
+  report = {
+    ...report,
+    patient: {
+      name: 'أحمد علي حسين',
+      age: '54',
+      referredBy: 'Dr. Mohammed Kareem',
+      studyDate: '2026-03-14',
+      fileNumber: 'A-1024',
+    },
+    findings: report.findings.map((finding) => {
+      const values: Record<string, string> = {
+        lvef: '58',
+        lvedd: '50',
+        lvesd: '34',
+        ivsd: '9',
+        'la-diameter': '38',
+        'ra-dimension': '40',
+        pasp: '28',
+      };
+      return { ...finding, value: values[finding.fieldId] ?? '' };
+    }),
+    reportText: 'Normal LV size and systolic function.\nNo regional wall motion abnormality.',
+    conclusion: 'Normal resting transthoracic echocardiogram.',
+  };
+  return report;
+}
+
+/** OOXML package must expose paragraph text as an XML string for assertions. */
+function documentXml(bytes: Uint8Array): string {
+  const files = unzipSync(bytes);
+  const document = files['word/document.xml'];
+  if (!document) throw new Error('document.xml missing');
+  return strFromU8(document);
+}
+
+describe('packReportDocx', () => {
+  it('produces a valid OOXML package', async () => {
+    const bytes = await packReportDocx(buildReport());
+    const files = unzipSync(bytes);
+    expect(Object.keys(files)).toEqual(
+      expect.arrayContaining(['[Content_Types].xml', 'word/document.xml', '_rels/.rels']),
+    );
+    expect(strFromU8(files['[Content_Types].xml']!)).toContain('wordprocessingml');
+  });
+
+  it('renders the required report sections', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    // Labels of the reference sheet (Arabic, right-aligned).
+    expect(xml).toContain('اسم المريض:');
+    expect(xml).toContain('العمر:');
+    expect(xml).toContain('الطبيب المرسل:');
+    expect(xml).toContain('التاريخ:');
+    expect(xml).toContain('Parameter Values');
+    expect(xml).toContain('Report');
+    expect(xml).toContain('Conclusion');
+  });
+
+  it('prints captured values with units and the summary fields of the filter', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain('58 %');
+    expect(xml).toContain('50 mm');
+    expect(xml).toContain('28');
+    expect(xml).toContain('mmHg');
+    // Printed labels match the doctor's sheet, not the catalogue's long names.
+    expect(xml).toContain('LVEF');
+    expect(xml).toContain('LA Dimension');
+    expect(xml).toContain('RA Dimension');
+    expect(xml).toContain('PASP');
+    expect(xml).toContain('IVS');
+  });
+
+  it('preserves Arabic patient data as UTF-8', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain('أحمد علي حسين');
+    // The identity block is printed as separate centred lines.
+    expect(xml).toContain('حسن علي عجيل');
+    expect(xml).toContain('الدكتور');
+  });
+
+  it('keeps narrative line breaks as separate paragraphs', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain('No regional wall motion abnormality.');
+    expect(xml).toContain('Normal resting transthoracic echocardiogram.');
+  });
+
+  it('embeds the clinic banner when supplied', async () => {
+    const banner = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const bytes = await packReportDocx(buildReport(), { banner });
+    const files = unzipSync(bytes);
+    const media = Object.keys(files).filter((name) => name.startsWith('word/media/'));
+    expect(media.length).toBeGreaterThan(0);
+  });
+
+  it('prints the identity block when no banner is supplied', async () => {
+    const xml = documentXml(await packReportDocx(buildReport(), { banner: null }));
+    expect(xml).toContain('Echocardiography Report');
+    expect(xml).toContain('F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.');
+  });
+
+  it('honours the resized free-text boxes', async () => {
+    const tall = documentXml(
+      await packReportDocx(buildReport(), { boxHeights: { report: 1200, conclusion: 400 } }),
+    );
+    // Word encodes row heights in twips; a 1200 px box must be taller than the
+    // template default of 552 px.
+    const heights = [...tall.matchAll(/w:trHeight w:val="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(Math.max(...heights)).toBeGreaterThan(2000);
+  });
+
+  it('renders an empty report without throwing', async () => {
+    const bytes = await packReportDocx(createEmptyReport(new Date('2026-01-01T00:00:00Z')));
+    expect(bytes.byteLength).toBeGreaterThan(1000);
+  });
+
+  it('is deterministic for identical input (no volatile timestamps in the body)', async () => {
+    const a = await packReportDocx(buildReport());
+    const b = await packReportDocx(buildReport());
+    expect(documentXml(a)).toBe(documentXml(b));
+  });
+
+  it('keeps the English section headings when Arabic is selected', async () => {
+    // The printed sheet is bilingual by design: the Arabic identity block sits
+    // above English section headings, exactly as in the signed template.
+    const xml = documentXml(await packReportDocx(buildReport(), { language: 'ar' }));
+    expect(xml).toContain('Parameter Values');
+    expect(xml).toContain('Report');
+    expect(xml).toContain('Conclusion');
+  });
+});
+
+describe('formatDisplayDate', () => {
+  it('converts ISO dates to day-first display', () => {
+    expect(formatDisplayDate('2026-03-14')).toBe('14/03/2026');
+  });
+
+  it('leaves unexpected input untouched', () => {
+    expect(formatDisplayDate('')).toBe('');
+    expect(formatDisplayDate('unknown')).toBe('unknown');
+  });
+});
+
+describe('Word page setup', () => {
+  it('uses A4 portrait with template margins', async () => {
+    const bytes = await packReportDocx(buildReport());
+    const xml = documentXml(bytes);
+    expect(xml).toContain('w:w="11906"');
+    expect(xml).toContain('w:h="16838"');
+  });
+
+  it('prints Times New Roman, matching the source document', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain('Times New Roman');
+  });
+});
