@@ -54,6 +54,13 @@ export const GRADLE_GUARD_MARKER = '// ECHO_OFFICIAL_RELEASE_GUARD';
 
 const DEBUG_DN_PATTERN = /\bCN\s*=\s*Android Debug\b/i;
 const SHA256_HEX_PATTERN = /^[0-9A-F]{64}$/;
+const SIGNER_LINE_PREFIX =
+  '(?:V\\d+(?:\\.\\d+)?(?:\\s+Hybrid(?:\\s+[A-Za-z0-9-]+)*)?\\s+)?Signer(?:\\s+#\\d+)?:?(?:\\s*\\([^)]*\\))?';
+const SIGNER_DN_PATTERN = new RegExp(`^\\s*${SIGNER_LINE_PREFIX}\\s+certificate DN:\\s*(.+)$`, 'gim');
+const SIGNER_SHA256_PATTERN = new RegExp(
+  `^\\s*${SIGNER_LINE_PREFIX}\\s+certificate SHA-256 digest:\\s*([0-9a-fA-F:\\s]+)$`,
+  'gim',
+);
 const SIGNING_CONFIG_BLOCK = `
     signingConfigs {
         release {
@@ -429,17 +436,27 @@ export function assertNoDebugOrUnsignedFiles(outputDir, extension, expectedRelat
 }
 
 export function assertApksignerOutput(output, expectedSha256) {
+  const normalizedOutput = String(output ?? '').replace(/\r\n/g, '\n');
   const normalizedExpected = normalizeSha256(expectedSha256);
   if (!SHA256_HEX_PATTERN.test(normalizedExpected)) {
     fail('Expected signing certificate SHA-256 fingerprint is missing or invalid.');
   }
-  if (!/Verified using v[23] scheme [^:\n]*:\s*true/i.test(output)) {
+  if (!/Verified using v[23](?:\.\d+)? scheme [^:\n]*:\s*true/i.test(normalizedOutput)) {
     fail('APK signature is missing a verified APK Signature Scheme v2/v3 signature.');
   }
 
-  const dnMatches = [...output.matchAll(/Signer #\d+ certificate DN:\s*(.+)/gi)];
+  const formatSummary = () => {
+    const relevant = normalizedOutput
+      .split('\n')
+      .filter((line) => /signer|certificate/i.test(line))
+      .slice(0, 12)
+      .join(' | ');
+    return relevant ? ` Observed lines: ${relevant}` : '';
+  };
+
+  const dnMatches = [...normalizedOutput.matchAll(SIGNER_DN_PATTERN)];
   if (dnMatches.length === 0) {
-    fail('apksigner output did not report any signer DN.');
+    fail(`apksigner output did not report any signer DN.${formatSummary()}`);
   }
   for (const match of dnMatches) {
     if (DEBUG_DN_PATTERN.test(match[1])) {
@@ -449,9 +466,9 @@ export function assertApksignerOutput(output, expectedSha256) {
     }
   }
 
-  const digestMatches = [...output.matchAll(/Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:\s]+)/gi)];
+  const digestMatches = [...normalizedOutput.matchAll(SIGNER_SHA256_PATTERN)];
   if (digestMatches.length === 0) {
-    fail('apksigner output did not report any signer SHA-256 digest.');
+    fail(`apksigner output did not report any signer SHA-256 digest.${formatSummary()}`);
   }
   for (const match of digestMatches) {
     const actual = normalizeSha256(match[1]);
@@ -679,6 +696,7 @@ function runVerifyArtifacts(requireAab) {
   );
 
   const apksigner = findBuildTool('apksigner');
+  console.log(`Using apksigner: ${apksigner}`);
   let apksignerOutput;
   try {
     apksignerOutput = execFileSync(apksigner, ['verify', '--verbose', '--print-certs', apkPath], {

@@ -344,6 +344,43 @@ Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
       /v2\/v3 signature/i,
     );
 
+    const validApksigner37 = `Verifies\r\nVerified using v1 scheme (JAR signing): true\r\nVerified using v2 scheme (APK Signature Scheme v2): true\r\nVerified using v3 scheme (APK Signature Scheme v3): false\r\nNumber of signers: 1\r\nV2 Signer: certificate DN: CN=Dr. Hassan Clinic, O=Echo Report, C=IQ\r\nV2 Signer: certificate SHA-256 digest: ${'a'.repeat(64)}\r\nV2 Signer: public key SHA-256 digest: ${'c'.repeat(64)}\r\nSource Stamp Signer certificate DN: CN=Android, O=Google Inc.\r\nSource Stamp Signer certificate SHA-256 digest: ${'d'.repeat(64)}\r\n`;
+    expect(callSigningHelper('assertApksignerOutput', [validApksigner37, expectedSha])).toBeNull();
+
+    const validApksigner37Multi = `Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nV2 Signer #1: certificate DN: CN=Dr. Hassan Clinic, C=IQ\nV2 Signer #1: certificate SHA-256 digest: ${'a'.repeat(64)}\n`;
+    expect(callSigningHelper('assertApksignerOutput', [validApksigner37Multi, expectedSha])).toBeNull();
+
+    const validApksignerRotation = `Verifies\nVerified using v3.1 scheme (APK Signature Scheme v3.1): true\nSigner (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Dr. Hassan Clinic, C=IQ\nSigner (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ${'a'.repeat(64)}\nV3.1 Signer: (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Dr. Hassan Clinic, C=IQ\nV3.1 Signer: (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: ${'a'.repeat(64)}\n`;
+    expect(callSigningHelper('assertApksignerOutput', [validApksignerRotation, expectedSha])).toBeNull();
+
+    const validApksignerHybrid = `Verifies\nVerified using v3.2 scheme (APK Signature Scheme v3.2): true\nV3.2 Hybrid Classical Signer: (minSdkVersion=36, maxSdkVersion=2147483647) certificate DN: CN=Dr. Hassan Clinic, C=IQ\nV3.2 Hybrid Classical Signer: (minSdkVersion=36, maxSdkVersion=2147483647) certificate SHA-256 digest: ${'a'.repeat(64)}\n`;
+    expect(callSigningHelper('assertApksignerOutput', [validApksignerHybrid, expectedSha])).toBeNull();
+
+    expectHelperToThrow(
+      'assertApksignerOutput',
+      [
+        validApksigner37.replace(
+          'CN=Dr. Hassan Clinic, O=Echo Report, C=IQ',
+          'CN=Android Debug, O=Android, C=US',
+        ),
+        expectedSha,
+      ],
+      /debug certificate/i,
+    );
+    expectHelperToThrow(
+      'assertApksignerOutput',
+      [validApksigner37.replace('a'.repeat(64), 'b'.repeat(64)), expectedSha],
+      /does not match official release keystore/i,
+    );
+    expectHelperToThrow(
+      'assertApksignerOutput',
+      [
+        'Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nUnknown Signer Label: CN=Foo\n',
+        expectedSha,
+      ],
+      /Observed lines: Unknown Signer Label: CN=Foo/,
+    );
+
     const validBadging = `package: name='iq.drhassan.echoreport' versionCode='12' versionName='1.0.7+12'\n`;
     expect(callSigningHelper('assertAaptBadging', [validBadging])).toBeNull();
     expectHelperToThrow('assertAaptBadging', [`${validBadging}application-debuggable\n`], /debuggable/i);
