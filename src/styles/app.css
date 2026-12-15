@@ -1293,6 +1293,90 @@ textarea[dir='auto'] {
   grid-column: 1 / -1;
 }
 
+.app-about-group,
+.app-developer-group {
+  grid-column: 1 / -1;
+}
+
+.app-about-heading,
+.developer-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.app-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-about-mark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  overflow: hidden;
+  border-radius: 15px;
+  box-shadow: var(--shadow-sm);
+}
+
+.app-about-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app-about-heading strong,
+.developer-copy strong {
+  display: block;
+  color: var(--ink-900);
+  font-size: 17px;
+}
+
+.app-about-heading .hint,
+.developer-copy .hint {
+  margin: 5px 0 0;
+}
+
+.stable-badge {
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: var(--brand-700);
+  background: var(--ink-100);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.developer-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.telegram-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  background: #229ed9;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.telegram-link:hover {
+  background: #168ac2;
+}
+
+.telegram-link svg {
+  width: 21px;
+  height: 21px;
+  fill: currentColor;
+}
+
 .clinic-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
