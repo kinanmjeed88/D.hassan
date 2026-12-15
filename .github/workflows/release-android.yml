@@ -44,6 +44,7 @@ jobs:
           echo "version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "VITE_APP_VERSION=$NEXT_VERSION+$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "VITE_BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$BUILD_NUMBER" >> "$GITHUB_ENV"
 
       - name: Install dependencies
