@@ -1,6 +1,13 @@
 name: Android signed release
 
 on:
+  # Publish a signed Android release after every merge/push to the default branch.
+  # The workflow commits the bumped package.json version back to this branch;
+  # ignore that bot-only commit to prevent an endless release-trigger loop.
+  push:
+    branches: [searchidf]
+    paths-ignore:
+      - 'package.json'
   workflow_dispatch:
 
 permissions:

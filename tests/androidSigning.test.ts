@@ -116,6 +116,14 @@ afterAll(() => {
 });
 
 describe('Android workflow official signing enforcement', () => {
+  it('runs Android signed release after default-branch pushes and supports manual dispatch', () => {
+    expect(RELEASE_WORKFLOW).toMatch(/on:\s+[\s\S]*?push:\s+[\s\S]*?branches:\s*\[searchidf\]/);
+    expect(RELEASE_WORKFLOW).toContain('workflow_dispatch:');
+    // The release workflow commits only package.json; ignoring that bot commit
+    // prevents it from recursively starting another release.
+    expect(RELEASE_WORKFLOW).toContain("- 'package.json'");
+  });
+
   it('removes all debug/unsigned build commands from both Android workflows', () => {
     for (const workflow of [ANDROID_WORKFLOW, RELEASE_WORKFLOW]) {
       expect(workflow).not.toMatch(/assembleDebug/i);
