@@ -15,7 +15,12 @@ android {
     }
 }
 
+def androidxActivityVersion = project.hasProperty('androidxActivityVersion')
+    ? rootProject.ext.androidxActivityVersion
+    : '1.9.2'
+
 dependencies {
     implementation project(':capacitor-android')
+    implementation "androidx.activity:activity:$androidxActivityVersion"
     implementation 'androidx.core:core:1.15.0'
 }
