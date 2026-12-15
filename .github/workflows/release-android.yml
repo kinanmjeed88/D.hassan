@@ -60,15 +60,14 @@ jobs:
           npm run build
           (cd dist && zip -qr ../echo-web-update.zip .)
 
-      - name: Generate Android assets
-        run: |
-          node scripts/generate-icons.mjs
-          npx @capacitor/assets generate --iconBackgroundColor '#0f766e' --iconBackgroundColorDark '#0f766e' --splashBackgroundColor '#ffffff' --splashBackgroundColorDark '#0f172a' --android --ios false
-
       - name: Create Android project and sync
         run: |
           npx cap add android
           npx cap sync android
+
+      # Generate native launcher resources only after `cap add` creates android/.
+      - name: Generate Android launcher icons
+        run: npm run android:assets
 
       - name: Configure release signing and version code
         shell: bash

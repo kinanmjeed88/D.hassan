@@ -4,9 +4,12 @@
  *
  * Outputs
  *   build/icon.ico                     → Windows installer & executable
- *   resources/icon.png                 → 1024² master for Electron builder
- *   android resources (via `npx capacitor-assets generate`, run in CI)
- *   public/favicon.svg / .png          → web shell
+ *   resources/icon.png                 → 1024² master for Electron + Capacitor
+ *   public/favicon.*                  → browser tab
+ *   public/pwa-icon-*.png             → PWA install icons
+ *   public/apple-touch-icon.png        → iOS home-screen icon
+ *   Android launcher resources         → via `capacitor-assets generate`,
+ *                                        after `cap add android` in CI
  *
  * Usage: node scripts/generate-icons.mjs
  */
@@ -19,7 +22,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * Master artwork lives in `assets/icon.svg` so the same file drives the web
- * favicon, the Electron installer icon and the Android launcher icons.
+ * favicon, the Electron installer icon, and native launcher icons.
  */
 const SVG_PATH = join(root, 'assets', 'icon.svg');
 const SVG = await readFile(SVG_PATH, 'utf8');
@@ -49,10 +52,10 @@ function buildIco(pngs) {
   return Buffer.concat([header, entries, ...pngs.map((png) => png.data)]);
 }
 
-function renderPng(size) {
+function renderPng(size, background = 'rgba(0,0,0,0)') {
   const resvg = new Resvg(SVG, {
     fitTo: { mode: 'width', value: size },
-    background: 'rgba(0,0,0,0)',
+    background,
   });
   return resvg.render().asPng();
 }
@@ -69,8 +72,17 @@ async function main() {
   await writeFile(join(root, 'resources', 'icon.png'), renderPng(1024));
   await writeFile(join(root, 'public', 'favicon.png'), renderPng(64));
   await writeFile(join(root, 'public', 'favicon.svg'), SVG);
+  await writeFile(join(root, 'public', 'pwa-icon-192.png'), renderPng(192));
+  await writeFile(join(root, 'public', 'pwa-icon-512.png'), renderPng(512));
+  // Keep a solid fill behind the rounded artwork so a launcher mask never
+  // exposes transparent corners. The heart and ECG remain within the mask-safe
+  // center of the 512px image.
+  await writeFile(join(root, 'public', 'pwa-maskable-512.png'), renderPng(512, '#0f766e'));
+  await writeFile(join(root, 'public', 'apple-touch-icon.png'), renderPng(180, '#0f766e'));
 
-  console.log(`icons written: build/icon.ico (${sizes.join(', ')}) · resources/icon.png 1024²`);
+  console.log(
+    `icons written: build/icon.ico (${sizes.join(', ')}) · resources/icon.png 1024² · PWA 192/512²`,
+  );
 }
 
 main().catch((error) => {

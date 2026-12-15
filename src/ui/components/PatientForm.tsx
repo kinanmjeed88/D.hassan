@@ -1,4 +1,4 @@
-import { usePatientName } from '@/ui/hooks/usePatientName';
+import { TEXT_INPUT_GUARD, usePatientName } from '@/ui/hooks/usePatientName';
 import type { PatientInfo } from '@/core/report';
 import type { ValidationErrors } from '@/core/report';
 import { t, type Language } from '@/ui/i18n';
@@ -84,6 +84,7 @@ function Field({
       <label htmlFor={id}>{label}</label>
       <input
         dir="auto"
+        {...TEXT_INPUT_GUARD}
         {...(id === 'patient-name' ? nameProps : {})}
         id={id}
         style={id === 'patient-age' ? { textAlign: 'right' } : undefined}
