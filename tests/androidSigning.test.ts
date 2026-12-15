@@ -83,84 +83,26 @@ function expectHelperToThrow(fnName: string, args: unknown[], expectedMessage: R
   expect(result.stderr).toMatch(expectedMessage);
 }
 
-function generateSelfSignedCert(subject: string, days: number, startOffsetDays = 0): string {
+function generateSelfSignedCert(subject: string, days: number): string {
   const dir = createTempDir();
   const keyPath = join(dir, 'key.pem');
   const certPath = join(dir, 'cert.pem');
-  const csrPath = join(dir, 'req.csr');
-  if (startOffsetDays === 0) {
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-keyout',
-        keyPath,
-        '-out',
-        certPath,
-        '-days',
-        String(days),
-        '-nodes',
-        '-subj',
-        subject,
-      ],
-      { stdio: 'ignore' },
-    );
-    return readFileSync(certPath, 'utf8');
-  }
-
-  // Use openssl ca with explicit startdate/enddate to produce an already-expired certificate.
-  const configPath = join(dir, 'openssl.cnf');
-  const dbPath = join(dir, 'index.txt');
-  const serialPath = join(dir, 'serial');
-  const newCertsDir = join(dir, 'newcerts');
-  mkdirSync(newCertsDir);
-  writeFileSync(dbPath, '');
-  writeFileSync(serialPath, '01\n');
-  writeFileSync(
-    configPath,
-    `[ ca ]
-default_ca = CA_default
-[ CA_default ]
-dir = ${dir}
-database = ${dbPath}
-new_certs_dir = ${newCertsDir}
-certificate = ${certPath}
-serial = ${serialPath}
-private_key = ${keyPath}
-default_md = sha256
-policy = policy_any
-[ policy_any ]
-commonName = supplied
-organizationName = optional
-countryName = optional
-`,
-  );
-  execFileSync(
-    'openssl',
-    ['req', '-newkey', 'rsa:2048', '-keyout', keyPath, '-out', csrPath, '-nodes', '-subj', subject],
-    { stdio: 'ignore' },
-  );
   execFileSync(
     'openssl',
     [
-      'ca',
-      '-selfsign',
-      '-batch',
-      '-config',
-      configPath,
-      '-in',
-      csrPath,
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-keyout',
+      keyPath,
       '-out',
       certPath,
-      '-startdate',
-      '20200101000000Z',
-      '-enddate',
-      '20200102000000Z',
-      '-keyfile',
-      keyPath,
+      '-days',
+      String(days),
+      '-nodes',
+      '-subj',
+      subject,
     ],
     { stdio: 'ignore' },
   );
@@ -422,8 +364,10 @@ Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
       const debugPem = generateSelfSignedCert('/CN=Android Debug/O=Android/C=US', 365);
       expectHelperToThrow('assertCertificateIsOfficial', [debugPem], /Debug certificate rejected/i);
 
-      const expiredPem = generateSelfSignedCert('/CN=Dr. Hassan Expired/O=Echo Report/C=IQ', 1, -365);
-      expectHelperToThrow('assertCertificateIsOfficial', [expiredPem], /expired/i);
+      const pastMs = Date.now() - 365 * 24 * 60 * 60 * 1000;
+      const futureMs = Date.now() + 400 * 24 * 60 * 60 * 1000;
+      expectHelperToThrow('assertCertificateIsOfficial', [officialPem, pastMs], /not yet valid/i);
+      expectHelperToThrow('assertCertificateIsOfficial', [officialPem, futureMs], /expired/i);
     },
   );
 });
