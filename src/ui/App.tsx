@@ -17,7 +17,11 @@ import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { AppMark } from '@/ui/components/AppMark';
 import { SearchIcon } from '@/ui/components/SearchIcon';
 import { isRtl, t } from '@/ui/i18n';
-import { checkAndroidUpdate, openAndroidApkDownload, type AndroidUpdate } from '@/platform/androidUpdater';
+import {
+  checkAndroidUpdate,
+  downloadAndInstallAndroidUpdate,
+  type AndroidUpdate,
+} from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -41,7 +45,8 @@ export function App(): JSX.Element {
   const [view, setView] = useState<View>('archive');
   const [availableUpdate, setAvailableUpdate] = useState<AndroidUpdate | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [updateError, setUpdateError] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [checkingForUpdates, setCheckingForUpdates] = useState(false);
   const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
 
@@ -503,16 +508,10 @@ export function App(): JSX.Element {
             </p>
             <p>
               {language === 'ar'
-                ? 'سيُنزّل Android ملف APK ثم يعرض شاشة التثبيت. وافق على التثبيت لإكمال تحديث التطبيق.'
-                : 'Android will download the APK and show its installer. Confirm installation to finish updating the app.'}
+                ? 'سيُنزّل التطبيق ملف التحديث داخلياً، ثم يعرض Android شاشة التثبيت. وافق هناك لإكمال التحديث.'
+                : 'The APK downloads inside the app. Android then shows its secure installer; confirm there to finish updating.'}
             </p>
-            {updateError ? (
-              <p role="alert">
-                {language === 'ar'
-                  ? 'تعذر فتح تنزيل APK. تحقق من الاتصال ثم حاول مجدداً.'
-                  : 'Could not open the APK download. Check your connection and try again.'}
-              </p>
-            ) : null}
+            {updateError ? <p role="alert">{updateError}</p> : null}
             <div className="update-actions">
               <button
                 type="button"
@@ -520,24 +519,46 @@ export function App(): JSX.Element {
                 disabled={installingUpdate}
                 onClick={() => {
                   setInstallingUpdate(true);
-                  setUpdateError(false);
-                  try {
-                    openAndroidApkDownload(availableUpdate);
-                    setAvailableUpdate(null);
-                  } catch {
-                    setUpdateError(true);
-                  } finally {
-                    setInstallingUpdate(false);
-                  }
+                  setUpdateProgress(0);
+                  setUpdateError(null);
+                  void downloadAndInstallAndroidUpdate(availableUpdate, setUpdateProgress)
+                    .then(() => setAvailableUpdate(null))
+                    .catch((error: unknown) => {
+                      const reason = error instanceof Error ? error.message : String(error);
+                      if (reason.includes('native-installer-unavailable')) {
+                        setUpdateError(
+                          language === 'ar'
+                            ? 'هذا الإصدار يحتاج تثبيت APK مرة واحدة لتفعيل التثبيت الداخلي. بعد ذلك ستتم التنزيلات من داخل التطبيق.'
+                            : 'This installed version needs a one-time APK installation to enable in-app installation. Future updates can then be installed from here.',
+                        );
+                      } else if (reason.includes('install-permission-denied')) {
+                        setUpdateError(
+                          language === 'ar'
+                            ? 'لم يُسمح بالتثبيت. فعّل السماح بالتثبيت لهذا التطبيق من إعدادات Android ثم أعد المحاولة.'
+                            : 'Installation was not allowed. Enable installs for this app in Android settings and try again.',
+                        );
+                      } else {
+                        setUpdateError(
+                          language === 'ar'
+                            ? 'تعذر تنزيل التحديث أو فتح شاشة تثبيته. تحقق من الاتصال وحاول مجدداً.'
+                            : 'Could not download the update or open its installer. Check your connection and try again.',
+                        );
+                      }
+                    })
+                    .finally(() => setInstallingUpdate(false));
                 }}
               >
                 {installingUpdate
                   ? language === 'ar'
-                    ? 'جارٍ فتح التنزيل…'
-                    : 'Opening download…'
+                    ? updateProgress === null
+                      ? 'جارٍ التنزيل…'
+                      : `جارٍ التنزيل ${updateProgress}٪`
+                    : updateProgress === null
+                      ? 'Downloading…'
+                      : `Downloading ${updateProgress}%`
                   : language === 'ar'
-                    ? 'تنزيل APK وتثبيته'
-                    : 'Download APK and install'}
+                    ? 'تنزيل التحديث وتثبيته'
+                    : 'Download and install update'}
               </button>
               <button type="button" className="button" onClick={() => setAvailableUpdate(null)}>
                 {language === 'ar' ? 'لاحقاً' : 'Later'}
