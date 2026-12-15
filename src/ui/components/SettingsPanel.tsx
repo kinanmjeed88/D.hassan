@@ -12,6 +12,7 @@ import {
 import { IMAGE_SCALE_MAX, IMAGE_SCALE_MIN, type AppSettings } from '@/core/settings';
 import { t, type Language } from '@/ui/i18n';
 import { APP_VERSION } from '@/ui/hooks/useStudio';
+import { TEXT_INPUT_GUARD } from '@/ui/hooks/usePatientName';
 import { AppMark } from '@/ui/components/AppMark';
 
 export interface SettingsPanelProps {
@@ -332,6 +333,7 @@ function ClinicIdentitySection({ settings, language, onChange }: ClinicIdentityS
             <input
               type="text"
               dir="auto"
+              {...TEXT_INPUT_GUARD}
               value={editing?.key === field.key ? editing.value : clinic[field.key]}
               onBlur={() => setEditing(null)}
               placeholder={DEFAULT_CLINIC_PROFILE[field.key]}

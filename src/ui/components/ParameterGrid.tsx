@@ -3,6 +3,7 @@ import { assessSeverity } from '@/core/severity';
 import type { FieldDefinition } from '@/core/types';
 import type { EchoReport } from '@/core/report';
 import { t, type Language } from '@/ui/i18n';
+import { TEXT_INPUT_GUARD } from '@/ui/hooks/usePatientName';
 
 const GROUP_ORDER = ['chamber', 'valves', 'doppler', 'right-heart', 'extras'] as const;
 
@@ -80,6 +81,7 @@ export function ParameterGrid({
                     <div className="parameter-input-wrap">
                       <input
                         dir="auto"
+                        {...TEXT_INPUT_GUARD}
                         id={inputId}
                         className="parameter-input"
                         type="text"
@@ -108,6 +110,7 @@ export function ParameterGrid({
                   </div>
                   <input
                     dir="auto"
+                    {...TEXT_INPUT_GUARD}
                     className="parameter-note"
                     type="text"
                     placeholder={language === 'ar' ? 'ملاحظة' : 'Note'}

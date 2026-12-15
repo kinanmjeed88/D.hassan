@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/**'
       - 'public/**'
+      - 'assets/**'
+      - 'scripts/**'
       - 'resources/**'
       - 'capacitor.config.ts'
       - 'package.json'
@@ -110,17 +112,6 @@ jobs:
       - name: Build web bundle
         run: npm run build
 
-      - name: Generate launcher icons
-        run: |
-          node scripts/generate-icons.mjs
-          npx @capacitor/assets generate \
-            --iconBackgroundColor '#0f766e' \
-            --iconBackgroundColorDark '#0f766e' \
-            --splashBackgroundColor '#ffffff' \
-            --splashBackgroundColorDark '#0f172a' \
-            --android \
-            --ios false
-
       - name: Add Android platform
         run: |
           npx cap add android
@@ -129,6 +120,11 @@ jobs:
 
       - name: Sync web assets into the Android project
         run: npx cap sync android
+
+      # Capacitor Assets writes the generated mipmap/adaptive icons into the
+      # native project, so the Android platform must exist before this step.
+      - name: Generate Android launcher icons
+        run: npm run android:assets
 
       - name: Assemble debug APK
         id: assemble

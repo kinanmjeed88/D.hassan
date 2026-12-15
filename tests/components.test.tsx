@@ -100,6 +100,12 @@ describe('PatientForm', () => {
     );
     const nameInput = screen.getByLabelText('Patient name');
     expect(nameInput).toHaveValue('Ahmad');
+    expect(nameInput).toHaveAttribute('autocomplete', 'off');
+    expect(nameInput).toHaveAttribute('autocorrect', 'off');
+    expect(nameInput).toHaveAttribute('autocapitalize', 'off');
+    expect(nameInput).toHaveAttribute('spellcheck', 'false');
+    expect(screen.getByLabelText('Age')).toHaveAttribute('autocorrect', 'off');
+    expect(screen.getByLabelText('Referring physician')).toHaveAttribute('autocomplete', 'off');
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, 'Sara');
     expect(onChange).toHaveBeenCalled();
@@ -371,6 +377,10 @@ describe('SettingsPanel', () => {
     const section = screen.getByText('Clinic identity').closest('section')!;
     const name = within(section).getByLabelText("Doctor's name");
     expect(name).toHaveValue('حسن علي عجيل');
+    expect(name).toHaveAttribute('autocomplete', 'off');
+    expect(name).toHaveAttribute('autocorrect', 'off');
+    expect(name).toHaveAttribute('autocapitalize', 'off');
+    expect(name).toHaveAttribute('spellcheck', 'false');
 
     fireEvent.change(name, { target: { value: 'Dr. Hassan A. Ajeel' } });
     expect(onChange).toHaveBeenCalledWith({

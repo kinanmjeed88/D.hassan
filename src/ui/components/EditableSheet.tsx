@@ -1,4 +1,4 @@
-import { usePatientName } from '@/ui/hooks/usePatientName';
+import { TEXT_INPUT_GUARD, usePatientName } from '@/ui/hooks/usePatientName';
 import { useSheetZoom } from '@/ui/hooks/useSheetZoom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { EchoReport } from '@/core/report';
@@ -284,6 +284,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
             <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
               <input
                 className={`sheet-cell align-${cell.align}${cell.kind === 'parameter' ? ' is-parameter' : ''}`}
+                {...TEXT_INPUT_GUARD}
                 {...(cell.key === 'patient.name' ? nameProps : {})}
                 value={value}
                 aria-label={cell.label}

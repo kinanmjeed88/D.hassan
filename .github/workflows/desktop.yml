@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'electron/**'
       - 'public/**'
+      - 'assets/**'
+      - 'scripts/**'
       - 'build/**'
       - 'resources/**'
       - 'electron-builder.yml'
@@ -51,9 +53,6 @@ jobs:
 
       - name: Build renderer
         run: npm run build
-
-      - name: Regenerate installer icon
-        run: node scripts/generate-icons.mjs
 
       - name: Verify Electron entry points exist
         shell: pwsh

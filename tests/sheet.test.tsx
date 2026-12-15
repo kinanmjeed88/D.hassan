@@ -52,13 +52,21 @@ const firstArg = <T,>(mock: Spy): T => mock.mock.calls[0]![0] as T;
 const heightOf = (mock: Spy): typeof BOXES => firstArg<typeof BOXES>(mock);
 
 describe('EditableSheet', () => {
-  it('lays editable cells over the sheet', () => {
+  it('lays editable cells over the sheet with keyboard rewriting disabled', () => {
     mount();
     expect(screen.getByLabelText('Patient name')).toBeTruthy();
     expect(screen.getByLabelText('Age')).toBeTruthy();
     expect(screen.getByLabelText('Referring physician')).toBeTruthy();
     expect(screen.getByLabelText('LVEF')).toBeTruthy();
     expect(screen.getByLabelText('PASP')).toBeTruthy();
+
+    for (const label of ['Patient name', 'Age', 'Referring physician']) {
+      const input = screen.getByLabelText(label);
+      expect(input).toHaveAttribute('autocomplete', 'off');
+      expect(input).toHaveAttribute('autocorrect', 'off');
+      expect(input).toHaveAttribute('autocapitalize', 'off');
+      expect(input).toHaveAttribute('spellcheck', 'false');
+    }
   });
 
   it('exposes one resize separator per free-text box', () => {
