@@ -10,7 +10,7 @@
  *                                 Verify only officially signed release artifacts were produced.
  *   cleanup                       Securely remove temporary signing material from the workspace.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { X509Certificate, createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -678,16 +678,17 @@ function runVerifyArtifacts(requireAab) {
   );
 
   const apksigner = findBuildTool('apksigner');
-  let apksignerOutput;
-  try {
-    apksignerOutput = execFileSync(apksigner, ['verify', '--verbose', '--print-certs', apkPath], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+  const apksignerResult = spawnSync(apksigner, ['verify', '--verbose', '--print-certs', apkPath], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (apksignerResult.error || apksignerResult.status !== 0) {
+    const detail = apksignerResult.error?.message ?? apksignerResult.stderr ?? 'unknown apksigner error';
     fail(`APK signature verification failed: ${detail}`);
   }
+  // apksigner versions vary: verification details and certificate summaries
+  // may be written to either stdout or stderr. Validate both streams together.
+  const apksignerOutput = `${apksignerResult.stdout ?? ''}\n${apksignerResult.stderr ?? ''}`;
   assertApksignerOutput(apksignerOutput, expectedSha256);
 
   let badgingTool;
