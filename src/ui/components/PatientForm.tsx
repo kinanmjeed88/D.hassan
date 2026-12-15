@@ -92,7 +92,8 @@ function Field({
         value={value}
         inputMode={inputMode}
         autoFocus={autoFocus}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        onBlur={id === 'patient-name' ? (event) => onChange(event.currentTarget.value) : undefined}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
       />
