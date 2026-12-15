@@ -323,6 +323,14 @@ Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
         expectedSha,
       ]),
     ).toBeNull();
+    // Some Build Tools output variants omit the DN entirely; SHA-256 pinning
+    // remains mandatory and sufficient to identify the official certificate.
+    expect(
+      callSigningHelper('assertApksignerOutput', [
+        validApksigner.replace(/^Signer #1 certificate DN:.*\\n/m, ''),
+        expectedSha,
+      ]),
+    ).toBeNull();
 
     expectHelperToThrow(
       'assertApksignerOutput',
