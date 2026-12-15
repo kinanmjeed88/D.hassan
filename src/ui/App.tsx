@@ -14,6 +14,8 @@ import { FilterPicker } from '@/ui/components/FilterPicker';
 import { ParameterGrid } from '@/ui/components/ParameterGrid';
 import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
+import { AppMark } from '@/ui/components/AppMark';
+import { SearchIcon } from '@/ui/components/SearchIcon';
 import { isRtl, t } from '@/ui/i18n';
 import { checkAndroidUpdate, installAndroidUpdate, type AndroidUpdate } from '@/platform/androidUpdater';
 
@@ -620,41 +622,4 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
   const entry = key ? map[key] : undefined;
   const prefix = entry ? entry[language] : text;
   return detail ? `${prefix}: ${detail}` : prefix;
-}
-
-function AppMark(): JSX.Element {
-  return (
-    <svg viewBox="0 0 1024 1024" role="img" aria-label="Echo Report Studio">
-      <defs>
-        <linearGradient id="mk" x1="0.05" y1="0" x2="0.95" y2="1">
-          <stop offset="0" stopColor="#5eead4" />
-          <stop offset="0.4" stopColor="#22d3ee" />
-          <stop offset="0.75" stopColor="#0891b2" />
-          <stop offset="1" stopColor="#0e7490" />
-        </linearGradient>
-      </defs>
-      <rect width="1024" height="1024" rx="232" fill="url(#mk)" />
-      <path
-        d="M512 800c-12 0-22-4-32-12-72-56-150-114-198-184-39-58-36-136 9-182 44-46 119-48 165-5 19 17 37 37 56 63 19-26 37-46 56-63 46-43 121-41 165 5 45 46 48 124 9 182-48 70-126 128-198 184-10 8-20 12-32 12z"
-        fill="#ffffff"
-      />
-      <path
-        d="M268 552h84l28-76 40 162 38-124 28 76h100"
-        fill="none"
-        stroke="#0e7490"
-        strokeWidth="34"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function SearchIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-    </svg>
-  );
 }

@@ -1307,6 +1307,28 @@ textarea[dir='auto'] {
   flex-wrap: wrap;
 }
 
+.app-about-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.app-about-mark {
+  display: block;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  overflow: hidden;
+  border-radius: 15px;
+  box-shadow: var(--shadow-sm);
+}
+
+.app-about-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .app-about-heading strong,
 .developer-copy strong {
   display: block;

@@ -12,6 +12,7 @@ import {
 import { IMAGE_SCALE_MAX, IMAGE_SCALE_MIN, type AppSettings } from '@/core/settings';
 import { t, type Language } from '@/ui/i18n';
 import { APP_VERSION } from '@/ui/hooks/useStudio';
+import { AppMark } from '@/ui/components/AppMark';
 
 export interface SettingsPanelProps {
   readonly settings: AppSettings;
@@ -38,12 +39,15 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
       <section className="settings-group app-about-group">
         <h2>{language === 'ar' ? 'التطبيق والتحديثات' : 'App & updates'}</h2>
         <div className="app-about-heading">
-          <div>
-            <strong>{language === 'ar' ? 'استوديو تقارير الإيكو' : 'Echo Report Studio'}</strong>
-            <p className="hint">
-              {language === 'ar' ? 'الإصدار' : 'Version'} {APP_VERSION} · {language === 'ar' ? 'رقم البناء' : 'Build'}{' '}
-              {import.meta.env.VITE_BUILD_NUMBER ?? '1'}
-            </p>
+          <div className="app-about-brand">
+            <span className="app-about-mark"><AppMark /></span>
+            <div>
+              <strong>{language === 'ar' ? 'استوديو تقارير الإيكو' : 'Echo Report Studio'}</strong>
+              <p className="hint">
+                {language === 'ar' ? 'الإصدار' : 'Version'} {APP_VERSION} ·{' '}
+                {language === 'ar' ? 'رقم البناء' : 'Build'} {import.meta.env.VITE_BUILD_NUMBER ?? '1'}
+              </p>
+            </div>
           </div>
           <span className="stable-badge">{language === 'ar' ? 'نسخة مستقرة' : 'Stable release'}</span>
         </div>
