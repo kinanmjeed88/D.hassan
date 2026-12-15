@@ -29,3 +29,9 @@ Thumbs.db
 *.exe
 *.msi
 *.zip
+
+# Private Capacitor installer plugin sources (not generated project output)
+!plugins/android-apk-installer/android/
+!plugins/android-apk-installer/android/**
+!plugins/android-apk-installer/dist/
+!plugins/android-apk-installer/dist/**

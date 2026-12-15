@@ -1,4 +1,6 @@
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { ApkInstaller } from '@echo-report/android-apk-installer';
 import { Capacitor } from '@capacitor/core';
 
 const RELEASES_API = 'https://api.github.com/repos/kinanmjeed88/D.hassan/releases/latest';
@@ -68,17 +70,33 @@ export async function checkAndroidUpdate(currentAppVersion: string): Promise<And
   return { version, downloadUrl };
 }
 
-/** Opens Android's external download flow for the signed APK; Android handles installation confirmation. */
-export function openAndroidApkDownload(
+/** Downloads the signed APK privately in-app, then hands it to Android's installer for confirmation. */
+export async function downloadAndInstallAndroidUpdate(
   update: AndroidUpdate,
-  openExternal: (url: string) => void = (url) => {
-    window.location.href = url;
-  },
-): void {
+  onProgress?: (percent: number | null) => void,
+): Promise<void> {
   if (!isTrustedReleaseAssetUrl(update.downloadUrl) || !parseReleaseVersion(update.version)) {
     throw new Error('invalid-update-package');
   }
-  openExternal(update.downloadUrl);
+  if (!Capacitor.isPluginAvailable('ApkInstaller')) throw new Error('native-installer-unavailable');
+
+  const fileName = `echo-report-${update.version}.apk`;
+  const progressListener = await Filesystem.addListener('progress', (event) => {
+    if (event.url !== update.downloadUrl) return;
+    const total = event.contentLength;
+    onProgress?.(total && total > 0 ? Math.min(100, Math.round(((event.bytes ?? 0) / total) * 100)) : null);
+  });
+  try {
+    await Filesystem.downloadFile({
+      url: update.downloadUrl,
+      path: fileName,
+      directory: Directory.Cache,
+      progress: true,
+    });
+    await ApkInstaller.installApk({ fileName });
+  } finally {
+    await progressListener.remove();
+  }
 }
 
 function parseReleaseVersion(value: unknown): string | null {

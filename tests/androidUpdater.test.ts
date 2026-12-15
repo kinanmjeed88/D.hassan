@@ -1,4 +1,4 @@
-const { updaterMocks, capacitorMocks } = vi.hoisted(() => ({
+const { updaterMocks, capacitorMocks, filesystemMocks, installerMocks } = vi.hoisted(() => ({
   updaterMocks: {
     notifyAppReady: vi.fn(async () => undefined),
     getBuiltinVersion: vi.fn(async () => ({ version: '1.0.3' })),
@@ -7,7 +7,15 @@ const { updaterMocks, capacitorMocks } = vi.hoisted(() => ({
   },
   capacitorMocks: {
     isNativePlatform: vi.fn(() => true),
+    isPluginAvailable: vi.fn(() => true),
     getPlatform: vi.fn(() => 'android'),
+  },
+  filesystemMocks: {
+    addListener: vi.fn(async (_event: string, _listener: (event: unknown) => void) => ({ remove: vi.fn() })),
+    downloadFile: vi.fn(async () => ({ path: 'echo-report-1.0.4+57.apk' })),
+  },
+  installerMocks: {
+    installApk: vi.fn(async () => undefined),
   },
 }));
 
@@ -17,9 +25,20 @@ vi.mock('@capgo/capacitor-updater', () => ({
 vi.mock('@capacitor/core', () => ({
   Capacitor: capacitorMocks,
 }));
+vi.mock('@capacitor/filesystem', () => ({
+  Directory: { Cache: 'CACHE' },
+  Filesystem: filesystemMocks,
+}));
+vi.mock('@echo-report/android-apk-installer', () => ({
+  ApkInstaller: installerMocks,
+}));
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkAndroidUpdate, compareVersions, openAndroidApkDownload } from '@/platform/androidUpdater';
+import {
+  checkAndroidUpdate,
+  compareVersions,
+  downloadAndInstallAndroidUpdate,
+} from '@/platform/androidUpdater';
 
 const releaseUrl = 'https://github.com/kinanmjeed88/D.hassan/releases/download/v1.0.4%2B57/app-release.apk';
 
@@ -38,6 +57,10 @@ describe('Android in-app updates', () => {
     updaterMocks.getBuiltinVersion.mockResolvedValue({ version: '1.0.3' });
     updaterMocks.download.mockResolvedValue({ id: 'bundle-1' });
     updaterMocks.set.mockResolvedValue(undefined);
+    capacitorMocks.isPluginAvailable.mockReturnValue(true);
+    filesystemMocks.addListener.mockResolvedValue({ remove: vi.fn() });
+    filesystemMocks.downloadFile.mockResolvedValue({ path: 'echo-report-1.0.4+57.apk' });
+    installerMocks.installApk.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -121,21 +144,34 @@ describe('Android in-app updates', () => {
     await expect(checkAndroidUpdate('1.0.0')).rejects.toThrow('release-check-failed:503');
   });
 
-  it('opens the trusted signed APK download using Android external navigation', () => {
-    const openExternal = vi.fn();
-    openAndroidApkDownload({ version: '1.0.4+57', downloadUrl: releaseUrl }, openExternal);
-    expect(openExternal).toHaveBeenCalledWith(releaseUrl);
+  it('downloads the APK in the app cache and invokes the Android installer', async () => {
+    await downloadAndInstallAndroidUpdate({ version: '1.0.4+57', downloadUrl: releaseUrl });
+    expect(filesystemMocks.downloadFile).toHaveBeenCalledWith({
+      url: releaseUrl,
+      path: 'echo-report-1.0.4+57.apk',
+      directory: 'CACHE',
+      progress: true,
+    });
+    expect(installerMocks.installApk).toHaveBeenCalledWith({ fileName: 'echo-report-1.0.4+57.apk' });
   });
 
-  it('refuses to open an APK URL from an untrusted host', () => {
-    const openExternal = vi.fn();
-    expect(() =>
-      openAndroidApkDownload(
-        { version: '1.0.4', downloadUrl: 'https://attacker.invalid/app-release.apk' },
-        openExternal,
-      ),
-    ).toThrow('invalid-update-package');
-    expect(openExternal).not.toHaveBeenCalled();
+  it('refuses untrusted APK URLs before starting a download', async () => {
+    await expect(
+      downloadAndInstallAndroidUpdate({
+        version: '1.0.4',
+        downloadUrl: 'https://attacker.invalid/app-release.apk',
+      }),
+    ).rejects.toThrow('invalid-update-package');
+    expect(filesystemMocks.downloadFile).not.toHaveBeenCalled();
+    expect(installerMocks.installApk).not.toHaveBeenCalled();
+  });
+
+  it('requires the APK installer native capability before downloading', async () => {
+    capacitorMocks.isPluginAvailable.mockReturnValue(false);
+    await expect(
+      downloadAndInstallAndroidUpdate({ version: '1.0.4', downloadUrl: releaseUrl }),
+    ).rejects.toThrow('native-installer-unavailable');
+    expect(filesystemMocks.downloadFile).not.toHaveBeenCalled();
   });
 });
 

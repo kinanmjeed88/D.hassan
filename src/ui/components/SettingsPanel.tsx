@@ -60,8 +60,8 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
         <p className="hint">
           {platformKind === 'android'
             ? language === 'ar'
-              ? 'يتحقق التطبيق تلقائياً عند التشغيل، ويمكنك البحث عن تحديث يدوياً. عند توفر إصدار جديد يفتح تنزيل APK؛ بعد اكتماله وافق على التثبيت في Android. قد يطلب Android السماح بالتثبيت من هذا المصدر.'
-              : 'Updates are checked at startup, or manually here. A new APK downloads through Android; approve installation when prompted. Android may ask you to allow installs from this source.'
+              ? 'يتحقق التطبيق تلقائياً عند التشغيل، ويمكنك البحث عن تحديث يدوياً. يُنزّل ملف APK داخل التطبيق، ثم يعرض Android شاشة التثبيت الآمنة لتأكيد التحديث.'
+              : 'Updates are checked at startup, or manually here. The APK downloads inside the app; Android then shows its secure installer for confirmation.'
             : language === 'ar'
               ? 'تحديثات التطبيق داخل التطبيق متاحة حالياً على Android فقط.'
               : 'In-app updates are currently available on Android only.'}
