@@ -175,16 +175,17 @@ describe('App', () => {
     expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
-  it('preserves four Arabic name parts across composition, blur and mode changes', async () => {
+  it('preserves the complete Arabic patient name after editing another field and changing modes', async () => {
     render(<App />);
     await screen.findByText('No reports yet');
     await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
     const name = await screen.findByLabelText('Patient name');
-    const full = 'حيدر حسن فاهم كرار';
-    await userEvent.type(name, 'حيدر حسن فاهم ');
+    const full = 'حيدر كرار جاسم';
+    await userEvent.type(name, 'حيدر كرار ');
     fireEvent.compositionStart(name);
     fireEvent.input(name, { target: { value: full }, isComposing: true });
-    fireEvent.compositionEnd(name, { data: 'كرار' });
+    // Some Android keyboards commit the final composition into the input but
+    // omit compositionend when focus moves to another field.
     await userEvent.click(screen.getByLabelText('Age'));
     expect(name).toHaveValue(full);
     expect(name).toHaveAttribute('autocorrect', 'off');
