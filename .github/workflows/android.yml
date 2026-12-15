@@ -168,6 +168,13 @@ jobs:
             grep -E "^(FAILURE|\* What went wrong|Caused by|> |Execution failed|e: )" /tmp/gradle.log | head -40 || true
             echo "--- tail ---"
             tail -60 /tmp/gradle.log
+            python3 - <<'PY'
+          from pathlib import Path
+          lines = Path('/tmp/gradle.log').read_text(errors='replace').splitlines()
+          focus = [line for line in lines if any(token in line.lower() for token in ('what went wrong', 'execution failed', 'error:', 'cannot find symbol', 'failed to resolve', 'could not resolve', 'compilation failed', 'caused by:'))]
+          message = '\\n'.join(focus[-20:] or lines[-25:]).replace('%', '%25').replace('\\r', '%0D').replace('\\n', '%0A')
+          print(f'::error title=Gradle diagnostic::{message}')
+          PY
             exit 1
           fi
           tail -20 /tmp/gradle.log
