@@ -14,13 +14,22 @@ export interface AndroidUpdate {
   downloadUrl: string;
 }
 
-/** A GitHub-hosted web bundle update; native Android code is not replaced. */
+/** A signed APK update published on the latest GitHub release. */
 export async function checkAndroidUpdate(currentAppVersion: string): Promise<AndroidUpdate | null> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null;
 
-  // Mark the running bundle ready so the native updater can keep it or roll it back.
-  // This lifecycle call should not prevent checking GitHub if the plugin has a hiccup.
+  // Keep Capgo's rollback protection for any already-installed web bundle, but
+  // compare releases against the native APK version, not the JS bundle version.
   await CapacitorUpdater.notifyAppReady().catch(() => undefined);
+  let installedVersion = currentAppVersion;
+  try {
+    const nativeVersion = await CapacitorUpdater.getBuiltinVersion();
+    if (typeof nativeVersion.version === 'string' && nativeVersion.version.trim()) {
+      installedVersion = normalizeInstalledVersion(nativeVersion.version) ?? currentAppVersion;
+    }
+  } catch {
+    // Older native shells may not expose this method; retain the JS version fallback.
+  }
 
   const response = await fetch(RELEASES_API, {
     headers: {
@@ -39,39 +48,50 @@ export async function checkAndroidUpdate(currentAppVersion: string): Promise<And
 
   const release = payload as GithubRelease;
   const version = parseReleaseVersion(release.tag_name);
-  const installedVersion = parseReleaseVersion(currentAppVersion);
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const bundle = assets.find(
+  const apk = assets.find(
     (asset): asset is { name: string; browser_download_url: string } =>
       !!asset &&
       typeof asset === 'object' &&
       'name' in asset &&
-      asset.name === 'echo-web-update.zip' &&
+      asset.name === 'app-release.apk' &&
       'browser_download_url' in asset &&
       typeof asset.browser_download_url === 'string',
   );
-  const downloadUrl = bundle?.browser_download_url;
+  const downloadUrl = apk?.browser_download_url;
 
-  if (!version || !installedVersion) throw new Error('invalid-release-version');
-  if (!downloadUrl) throw new Error('release-bundle-not-found');
+  if (!version) throw new Error('invalid-release-version');
+  if (!parseReleaseVersion(installedVersion)) throw new Error('invalid-installed-version');
+  if (!downloadUrl) throw new Error('release-apk-not-found');
   if (compareVersions(version, installedVersion) <= 0) return null;
   if (!isTrustedReleaseAssetUrl(downloadUrl)) throw new Error('untrusted-release-asset');
   return { version, downloadUrl };
 }
 
-/** Downloads the release bundle from GitHub, installs it and reloads the web view in-app. */
-export async function installAndroidUpdate(update: AndroidUpdate): Promise<void> {
+/** Opens Android's external download flow for the signed APK; Android handles installation confirmation. */
+export function openAndroidApkDownload(
+  update: AndroidUpdate,
+  openExternal: (url: string) => void = (url) => {
+    window.location.href = url;
+  },
+): void {
   if (!isTrustedReleaseAssetUrl(update.downloadUrl) || !parseReleaseVersion(update.version)) {
     throw new Error('invalid-update-package');
   }
-  const bundle = await CapacitorUpdater.download({ url: update.downloadUrl, version: update.version });
-  await CapacitorUpdater.set({ id: bundle.id });
+  openExternal(update.downloadUrl);
 }
 
 function parseReleaseVersion(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const version = value.trim().replace(/^v/i, '');
   return parseSemver(version) ? version : null;
+}
+
+function normalizeInstalledVersion(value: string): string | null {
+  const trimmed = value.trim().replace(/^v/i, '');
+  // Older Capacitor builds often expose the Android versionName as "1.0".
+  const normalized = /^\d+\.\d+$/.test(trimmed) ? `${trimmed}.0` : trimmed;
+  return parseSemver(normalized) ? normalized : null;
 }
 
 interface SemanticVersion {

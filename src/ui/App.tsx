@@ -17,7 +17,7 @@ import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { AppMark } from '@/ui/components/AppMark';
 import { SearchIcon } from '@/ui/components/SearchIcon';
 import { isRtl, t } from '@/ui/i18n';
-import { checkAndroidUpdate, installAndroidUpdate, type AndroidUpdate } from '@/platform/androidUpdater';
+import { checkAndroidUpdate, openAndroidApkDownload, type AndroidUpdate } from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -501,11 +501,16 @@ export function App(): JSX.Element {
               {language === 'ar' ? 'الإصدار الجديد:' : 'New version:'}{' '}
               <strong>{availableUpdate.version}</strong>
             </p>
+            <p>
+              {language === 'ar'
+                ? 'سيُنزّل Android ملف APK ثم يعرض شاشة التثبيت. وافق على التثبيت لإكمال تحديث التطبيق.'
+                : 'Android will download the APK and show its installer. Confirm installation to finish updating the app.'}
+            </p>
             {updateError ? (
               <p role="alert">
                 {language === 'ar'
-                  ? 'تعذر تنزيل التحديث. تحقق من الاتصال وحاول مجدداً.'
-                  : 'Could not download the update. Check your connection and try again.'}
+                  ? 'تعذر فتح تنزيل APK. تحقق من الاتصال ثم حاول مجدداً.'
+                  : 'Could not open the APK download. Check your connection and try again.'}
               </p>
             ) : null}
             <div className="update-actions">
@@ -516,18 +521,23 @@ export function App(): JSX.Element {
                 onClick={() => {
                   setInstallingUpdate(true);
                   setUpdateError(false);
-                  void installAndroidUpdate(availableUpdate)
-                    .catch(() => setUpdateError(true))
-                    .finally(() => setInstallingUpdate(false));
+                  try {
+                    openAndroidApkDownload(availableUpdate);
+                    setAvailableUpdate(null);
+                  } catch {
+                    setUpdateError(true);
+                  } finally {
+                    setInstallingUpdate(false);
+                  }
                 }}
               >
                 {installingUpdate
                   ? language === 'ar'
-                    ? 'جارٍ التنزيل…'
-                    : 'Downloading…'
+                    ? 'جارٍ فتح التنزيل…'
+                    : 'Opening download…'
                   : language === 'ar'
-                    ? 'تنزيل وتثبيت'
-                    : 'Download and install'}
+                    ? 'تنزيل APK وتثبيته'
+                    : 'Download APK and install'}
               </button>
               <button type="button" className="button" onClick={() => setAvailableUpdate(null)}>
                 {language === 'ar' ? 'لاحقاً' : 'Later'}

@@ -1,6 +1,7 @@
 const { updaterMocks, capacitorMocks } = vi.hoisted(() => ({
   updaterMocks: {
     notifyAppReady: vi.fn(async () => undefined),
+    getBuiltinVersion: vi.fn(async () => ({ version: '1.0.3' })),
     download: vi.fn(async () => ({ id: 'bundle-1' })),
     set: vi.fn(async () => undefined),
   },
@@ -18,15 +19,14 @@ vi.mock('@capacitor/core', () => ({
 }));
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkAndroidUpdate, compareVersions, installAndroidUpdate } from '@/platform/androidUpdater';
+import { checkAndroidUpdate, compareVersions, openAndroidApkDownload } from '@/platform/androidUpdater';
 
-const releaseUrl =
-  'https://github.com/kinanmjeed88/D.hassan/releases/download/v1.0.4%2B57/echo-web-update.zip';
+const releaseUrl = 'https://github.com/kinanmjeed88/D.hassan/releases/download/v1.0.4%2B57/app-release.apk';
 
 function release(tag_name = 'v1.0.4+57') {
   return {
     tag_name,
-    assets: [{ name: 'echo-web-update.zip', browser_download_url: releaseUrl }],
+    assets: [{ name: 'app-release.apk', browser_download_url: releaseUrl }],
   };
 }
 
@@ -35,6 +35,7 @@ describe('Android in-app updates', () => {
     capacitorMocks.isNativePlatform.mockReturnValue(true);
     capacitorMocks.getPlatform.mockReturnValue('android');
     updaterMocks.notifyAppReady.mockResolvedValue(undefined);
+    updaterMocks.getBuiltinVersion.mockResolvedValue({ version: '1.0.3' });
     updaterMocks.download.mockResolvedValue({ id: 'bundle-1' });
     updaterMocks.set.mockResolvedValue(undefined);
   });
@@ -52,18 +53,29 @@ describe('Android in-app updates', () => {
       downloadUrl: releaseUrl,
     });
     expect(updaterMocks.notifyAppReady).toHaveBeenCalledOnce();
+    expect(updaterMocks.getBuiltinVersion).toHaveBeenCalledOnce();
     expect(fetchMock).toHaveBeenCalledWith(
       'https://api.github.com/repos/kinanmjeed88/D.hassan/releases/latest',
       expect.objectContaining({ cache: 'no-store' }),
     );
   });
 
-  it('finds the published build when a package-only version omits its run number', async () => {
+  it('compares against the native APK version even when the web bundle is already current', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(release('v1.0.4+57'))),
+    );
+    updaterMocks.getBuiltinVersion.mockResolvedValue({ version: '1.0' });
+    await expect(checkAndroidUpdate('1.0.4+57')).resolves.toMatchObject({ version: '1.0.4+57' });
+  });
+
+  it('finds a release build when the APK version omits its run number', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json(release('v1.0.3+7'))),
     );
     await expect(checkAndroidUpdate('1.0.3')).resolves.toMatchObject({ version: '1.0.3+7' });
+    updaterMocks.getBuiltinVersion.mockResolvedValue({ version: '1.0.3+7' });
     await expect(checkAndroidUpdate('1.0.3+7')).resolves.toBeNull();
   });
 
@@ -93,12 +105,12 @@ describe('Android in-app updates', () => {
     await expect(checkAndroidUpdate('1.0.0')).rejects.toThrow('untrusted-release-asset');
   });
 
-  it('reports a broken release instead of falsely showing the app as current', async () => {
+  it('reports a broken release without an APK instead of falsely showing the app as current', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ tag_name: 'v1.0.4', assets: [] })),
     );
-    await expect(checkAndroidUpdate('1.0.3')).rejects.toThrow('release-bundle-not-found');
+    await expect(checkAndroidUpdate('1.0.3')).rejects.toThrow('release-apk-not-found');
   });
 
   it('fails when GitHub returns an HTTP error', async () => {
@@ -109,17 +121,21 @@ describe('Android in-app updates', () => {
     await expect(checkAndroidUpdate('1.0.0')).rejects.toThrow('release-check-failed:503');
   });
 
-  it('downloads and activates the validated update bundle', async () => {
-    await installAndroidUpdate({ version: '1.0.4+57', downloadUrl: releaseUrl });
-    expect(updaterMocks.download).toHaveBeenCalledWith({ url: releaseUrl, version: '1.0.4+57' });
-    expect(updaterMocks.set).toHaveBeenCalledWith({ id: 'bundle-1' });
+  it('opens the trusted signed APK download using Android external navigation', () => {
+    const openExternal = vi.fn();
+    openAndroidApkDownload({ version: '1.0.4+57', downloadUrl: releaseUrl }, openExternal);
+    expect(openExternal).toHaveBeenCalledWith(releaseUrl);
   });
 
-  it('refuses to download a bundle from an untrusted host', async () => {
-    await expect(
-      installAndroidUpdate({ version: '1.0.4', downloadUrl: 'https://attacker.invalid/a.zip' }),
-    ).rejects.toThrow('invalid-update-package');
-    expect(updaterMocks.download).not.toHaveBeenCalled();
+  it('refuses to open an APK URL from an untrusted host', () => {
+    const openExternal = vi.fn();
+    expect(() =>
+      openAndroidApkDownload(
+        { version: '1.0.4', downloadUrl: 'https://attacker.invalid/app-release.apk' },
+        openExternal,
+      ),
+    ).toThrow('invalid-update-package');
+    expect(openExternal).not.toHaveBeenCalled();
   });
 });
 
