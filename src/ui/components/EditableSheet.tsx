@@ -298,7 +298,11 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
                 // Keep the ISO date intact across editor modes.
                 type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
                 onChange={(event) => setCell(cell.key, event.currentTarget.value)}
-                onBlur={cell.key === 'patient.name' ? (event) => setCell(cell.key, event.currentTarget.value) : undefined}
+                onBlur={
+                  cell.key === 'patient.name'
+                    ? (event) => setCell(cell.key, event.currentTarget.value)
+                    : undefined
+                }
               />
               {showUnit && <span dir="ltr">{cell.unit}</span>}
             </div>
