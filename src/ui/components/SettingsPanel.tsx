@@ -24,6 +24,9 @@ export interface SettingsPanelProps {
   readonly onCreateBackup: () => void;
   readonly onRestoreBackup: () => void;
   readonly onExportAll: () => void;
+  readonly onCheckForUpdates?: () => void;
+  readonly checkingForUpdates?: boolean;
+  readonly updateCheckMessage?: string | null;
 }
 
 /** Largest logo accepted, in bytes (base64 grows ~4/3, kept well under 2 MB). */
@@ -54,10 +57,37 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
           <span className="stable-badge">{language === 'ar' ? 'نسخة مستقرة' : 'Stable release'}</span>
         </div>
         <p className="hint">
-          {language === 'ar'
-            ? 'يتحقق التطبيق من التحديثات تلقائياً عند التشغيل. عند توفر تحديث سيظهر إشعار التثبيت.'
-            : 'The app checks for updates automatically at startup. When an update is available, an install prompt will appear.'}
+          {platformKind === 'android'
+            ? language === 'ar'
+              ? 'يتحقق التطبيق تلقائياً عند التشغيل، ويمكنك البحث عن تحديث يدوياً. التحديث يحدّث ملفات التطبيق داخل Android ولا يستبدل ملف APK.'
+              : 'Updates are checked at startup, or manually here. This updates the app bundle in Android; it does not replace the APK.'
+            : language === 'ar'
+              ? 'تحديثات التطبيق داخل التطبيق متاحة حالياً على Android فقط.'
+              : 'In-app updates are currently available on Android only.'}
         </p>
+        {platformKind === 'android' ? (
+          <div className="update-settings-action">
+            <button
+              type="button"
+              className="button"
+              disabled={props.checkingForUpdates}
+              onClick={props.onCheckForUpdates}
+            >
+              {props.checkingForUpdates
+                ? language === 'ar'
+                  ? 'جارٍ التحقق…'
+                  : 'Checking…'
+                : language === 'ar'
+                  ? 'التحقق من التحديثات الآن'
+                  : 'Check for updates now'}
+            </button>
+            {props.updateCheckMessage ? (
+              <span className="hint" role="status">
+                {props.updateCheckMessage}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </section>
 
       <section className="settings-group app-developer-group">

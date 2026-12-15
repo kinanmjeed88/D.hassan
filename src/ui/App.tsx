@@ -42,6 +42,30 @@ export function App(): JSX.Element {
   const [availableUpdate, setAvailableUpdate] = useState<AndroidUpdate | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateError, setUpdateError] = useState(false);
+  const [checkingForUpdates, setCheckingForUpdates] = useState(false);
+  const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    if (checkingForUpdates) return;
+    setCheckingForUpdates(true);
+    setUpdateCheckMessage(null);
+    try {
+      const update = await checkAndroidUpdate(APP_VERSION);
+      if (update) {
+        setAvailableUpdate(update);
+      } else {
+        setUpdateCheckMessage(language === 'ar' ? 'التطبيق محدّث إلى أحدث إصدار.' : 'The app is up to date.');
+      }
+    } catch {
+      setUpdateCheckMessage(
+        language === 'ar'
+          ? 'تعذر التحقق من التحديث. تحقق من اتصال الإنترنت وحاول مجدداً.'
+          : 'Could not check for updates. Check your connection and try again.',
+      );
+    } finally {
+      setCheckingForUpdates(false);
+    }
+  }, [checkingForUpdates, language]);
 
   useEffect(() => {
     let active = true;
@@ -305,6 +329,9 @@ export function App(): JSX.Element {
             onCreateBackup={() => void actions.createBackup()}
             onRestoreBackup={() => void actions.restoreBackup()}
             onExportAll={() => void actions.exportAllWord()}
+            onCheckForUpdates={() => void handleCheckForUpdates()}
+            checkingForUpdates={checkingForUpdates}
+            updateCheckMessage={updateCheckMessage}
           />
         ) : null}
 

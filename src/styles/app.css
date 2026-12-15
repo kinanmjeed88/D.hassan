@@ -1839,6 +1839,18 @@ textarea[dir='auto'] {
   box-shadow: 0 24px 80px rgb(15 23 42 / 30%);
 }
 
+.update-settings-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 0.85rem;
+}
+
+.update-settings-action [role='status'] {
+  flex-basis: 100%;
+}
+
 .update-dialog h2 {
   margin: 0 0 0.75rem;
 }

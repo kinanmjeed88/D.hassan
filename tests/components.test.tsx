@@ -291,6 +291,27 @@ describe('SettingsPanel', () => {
     expect(onChange).toHaveBeenCalledWith({ imageScale: 4 });
   });
 
+  it('offers a manual update check on Android settings', async () => {
+    const onCheckForUpdates = vi.fn();
+    render(
+      <SettingsPanel
+        settings={DEFAULT_SETTINGS}
+        language="en"
+        platformKind="android"
+        reportCount={0}
+        busy={false}
+        onChange={vi.fn()}
+        onCreateBackup={vi.fn()}
+        onRestoreBackup={vi.fn()}
+        onExportAll={vi.fn()}
+        onCheckForUpdates={onCheckForUpdates}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check for updates now' }));
+    expect(onCheckForUpdates).toHaveBeenCalledOnce();
+  });
+
   it('runs backup and restore actions', async () => {
     const onCreateBackup = vi.fn();
     const onRestoreBackup = vi.fn();
