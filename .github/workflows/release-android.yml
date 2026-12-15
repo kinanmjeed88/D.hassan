@@ -45,6 +45,29 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Install pinned Android SDK and build tools
+        shell: bash
+        env:
+          SDK_DIR: ${{ github.workspace }}/.android-sdk
+          CMDLINE_TOOLS_VERSION: '13114758'
+        run: |
+          set -euo pipefail
+          mkdir -p "$SDK_DIR/cmdline-tools"
+          URL="https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip"
+          curl -fL --retry 3 --retry-delay 5 --connect-timeout 20 -o /tmp/cmdline-tools.zip "$URL"
+          unzip -q /tmp/cmdline-tools.zip -d "$SDK_DIR/cmdline-tools"
+          mv "$SDK_DIR/cmdline-tools/cmdline-tools" "$SDK_DIR/cmdline-tools/latest"
+          export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          { yes || true; } | sdkmanager --licenses > /tmp/sdk-licenses.log 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "sdk.dir=$SDK_DIR" > local.properties
+          echo "$SDK_DIR/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_DIR/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+
       - name: Validate official release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -86,6 +109,7 @@ jobs:
       - name: Create Android project and sync
         run: |
           npx cap add android
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
           npx cap sync android
 
       # Generate native launcher resources only after `cap add` creates android/.

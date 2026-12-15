@@ -153,6 +153,8 @@ describe('Android workflow official signing enforcement', () => {
     expect(ANDROID_WORKFLOW).toContain('name: echo-report-android-apk');
 
     expect(RELEASE_WORKFLOW).toContain('./gradlew assembleRelease bundleRelease');
+    expect(RELEASE_WORKFLOW).toContain('build-tools;35.0.0');
+    expect(RELEASE_WORKFLOW).toContain('echo "sdk.dir=$ANDROID_HOME" > android/local.properties');
     expect(RELEASE_WORKFLOW).toContain('node scripts/android-signing.mjs verify-artifacts --require-aab');
   });
 
