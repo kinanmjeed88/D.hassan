@@ -11,6 +11,7 @@ import {
 } from '@/core/clinic';
 import { IMAGE_SCALE_MAX, IMAGE_SCALE_MIN, type AppSettings } from '@/core/settings';
 import { t, type Language } from '@/ui/i18n';
+import { APP_VERSION } from '@/ui/hooks/useStudio';
 
 export interface SettingsPanelProps {
   readonly settings: AppSettings;
@@ -34,6 +35,41 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
 
   return (
     <div className="settings-panel">
+      <section className="settings-group app-about-group">
+        <h2>{language === 'ar' ? 'التطبيق والتحديثات' : 'App & updates'}</h2>
+        <div className="app-about-heading">
+          <div>
+            <strong>{language === 'ar' ? 'استوديو تقارير الإيكو' : 'Echo Report Studio'}</strong>
+            <p className="hint">
+              {language === 'ar' ? 'الإصدار' : 'Version'} {APP_VERSION} · {language === 'ar' ? 'رقم البناء' : 'Build'}{' '}
+              {import.meta.env.VITE_BUILD_NUMBER ?? '1'}
+            </p>
+          </div>
+          <span className="stable-badge">{language === 'ar' ? 'نسخة مستقرة' : 'Stable release'}</span>
+        </div>
+        <p className="hint">
+          {language === 'ar'
+            ? 'يتحقق التطبيق من التحديثات تلقائياً عند التشغيل. عند توفر تحديث سيظهر إشعار التثبيت.'
+            : 'The app checks for updates automatically at startup. When an update is available, an install prompt will appear.'}
+        </p>
+      </section>
+
+      <section className="settings-group app-developer-group">
+        <h2>{language === 'ar' ? 'البيانات الشخصية للمطور' : 'Developer'}</h2>
+        <p className="hint">{language === 'ar' ? 'من يقف خلف التطبيق، وكيف تصل إليه.' : 'Who is behind the app, and how to reach them.'}</p>
+        <div className="developer-card">
+          <div className="developer-copy">
+            <strong>كنان الصائغ</strong>
+            <span>Kinan Al-Sayegh</span>
+            <span className="hint">{language === 'ar' ? 'للتواصل لتقديم أي ملاحظة' : 'Contact me with feedback or suggestions'}</span>
+          </div>
+          <a className="telegram-link" href="https://t.me/kinanmjeed" target="_blank" rel="noreferrer" aria-label="Telegram: Kinan Al-Sayegh">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.7 4.4 18.5 20c-.24 1.1-.88 1.37-1.78.85l-4.92-3.63-2.38 2.29c-.26.27-.48.49-.98.49l.35-5 9.1-8.22c.4-.35-.09-.55-.62-.2L6.02 13.7l-4.82-1.5c-1.05-.33-1.07-1.05.22-1.56L20.3 3.3c.88-.32 1.65.22 1.4 1.1Z"/></svg>
+            <span>Telegram</span>
+          </a>
+        </div>
+      </section>
+
       <ClinicIdentitySection settings={settings} language={language} onChange={props.onChange} />
 
       <section className="settings-group">

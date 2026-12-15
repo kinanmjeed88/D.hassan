@@ -17,25 +17,24 @@ export interface AndroidUpdate {
 export async function checkAndroidUpdate(currentAppVersion: string): Promise<AndroidUpdate | null> {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null;
 
-  // Must be signalled promptly so the updater can keep this bundle or roll it back.
-  await CapacitorUpdater.notifyAppReady();
-  const [current, response] = await Promise.all([
-    CapacitorUpdater.current(),
-    fetch(RELEASES_API, {
-      headers: { Accept: 'application/vnd.github+json' },
-      cache: 'no-store',
-    }),
-  ]);
+  // Mark the running bundle ready so the native updater can keep it or roll it back.
+  // This lifecycle call should not prevent checking GitHub if the plugin has a hiccup.
+  await CapacitorUpdater.notifyAppReady().catch(() => undefined);
+
+  // The app version baked into the APK is authoritative for whether a release is
+  // newer. The plugin's current bundle metadata can be absent/throw on first launch;
+  // do not let that stop the release check.
+  const response = await fetch(RELEASES_API, {
+    headers: { Accept: 'application/vnd.github+json' },
+    cache: 'no-store',
+  });
   if (!response.ok) throw new Error(`release-check-failed:${response.status}`);
 
   const release = (await response.json()) as GithubRelease;
   const version = release.tag_name?.replace(/^v/, '');
   const bundle = release.assets?.find((asset) => asset.name === 'echo-web-update.zip');
   const downloadUrl = bundle?.browser_download_url;
-  const installedVersion =
-    current.bundle.version && current.bundle.version !== 'builtin'
-      ? current.bundle.version
-      : currentAppVersion;
+  const installedVersion = currentAppVersion;
 
   if (!version || !downloadUrl || compareVersions(version, installedVersion) <= 0) return null;
   return { version, downloadUrl };
