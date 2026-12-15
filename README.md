@@ -117,12 +117,12 @@ Reference ranges follow ASE/EACVI adult chamber quantification (2015) and the 20
 
 ## CI/CD
 
-| Workflow                 | Trigger            | Output                                                                                                                                |
-| ------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `CI`                     | push / PR          | typecheck, lint, format check, tests, production build + artefact checks                                                              |
-| `Android APK`            | push / PR / manual | officially signed release APK (`app-release.apk`), signature-verified with `apksigner` and `aapt2`; debug/unsigned builds are blocked |
+| Workflow                 | Trigger                                | Output                                                                                                                                            |
+| ------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CI`                     | push / PR                              | typecheck, lint, format check, tests, production build + artefact checks                                                                          |
+| `Android APK`            | push / PR / manual                     | officially signed release APK (`app-release.apk`), signature-verified with `apksigner` and `aapt2`; debug/unsigned builds are blocked             |
 | `Android signed release` | merge to `searchidf` / manual dispatch | versioned, officially signed `app-release.apk` + `app-release.aab` + web update bundle; artifacts are verified before publishing a GitHub Release |
-| `Windows Desktop`        | push / PR          | NSIS installer + portable exe, size-verified                                                                                          |
+| `Windows Desktop`        | push / PR                              | NSIS installer + portable exe, size-verified                                                                                                      |
 
 Android builds (`Android APK` and `Android signed release`) **must** be officially signed using the repository keystore secrets (`KEYSTORE_BASE64`, `KEYSTORE_STORE_PASSWORD`, `KEYSTORE_KEY_ALIAS`, `KEYSTORE_KEY_PASSWORD`); debug, unsigned, or experimental builds fail immediately. Windows desktop builds remain **unsigned** because no Windows code-signing certificate is provisioned for this repository, so Windows SmartScreen will warn on first run.
 
