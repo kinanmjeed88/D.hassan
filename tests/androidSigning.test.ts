@@ -315,6 +315,14 @@ Signer #1 certificate DN: CN=Dr. Hassan Clinic, O=Echo Report, C=IQ
 Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
 `;
     expect(callSigningHelper('assertApksignerOutput', [validApksigner, expectedSha])).toBeNull();
+    // X.509 permits an empty subject DN; the pinned certificate digest still
+    // identifies the official signer and must be checked in this case.
+    expect(
+      callSigningHelper('assertApksignerOutput', [
+        validApksigner.replace('CN=Dr. Hassan Clinic, O=Echo Report, C=IQ', ''),
+        expectedSha,
+      ]),
+    ).toBeNull();
 
     expectHelperToThrow(
       'assertApksignerOutput',

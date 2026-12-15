@@ -437,15 +437,17 @@ export function assertApksignerOutput(output, expectedSha256) {
     fail('APK signature is missing a verified APK Signature Scheme v2/v3 signature.');
   }
 
-  const dnMatches = [...output.matchAll(/Signer #\d+ certificate DN:\s*(.+)/gi)];
+  // A valid X.509 certificate may have an empty distinguished name. Match the
+  // DN field even when its value is empty; the pinned SHA-256 check below is the
+  // authoritative identity check, while a populated debug DN remains rejected.
+  const dnMatches = [...output.matchAll(/Signer #\d+ certificate DN:[ \t]*([^\r\n]*)/gi)];
   if (dnMatches.length === 0) {
     fail('apksigner output did not report any signer DN.');
   }
   for (const match of dnMatches) {
-    if (DEBUG_DN_PATTERN.test(match[1])) {
-      fail(
-        `APK is signed with a debug certificate (${match[1].trim()}). Official release signing is required.`,
-      );
+    const signerDn = match[1].trim();
+    if (DEBUG_DN_PATTERN.test(signerDn)) {
+      fail(`APK is signed with a debug certificate (${signerDn}). Official release signing is required.`);
     }
   }
 
