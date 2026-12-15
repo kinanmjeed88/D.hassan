@@ -335,7 +335,7 @@ Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
     // remains mandatory and sufficient to identify the official certificate.
     expect(
       callSigningHelper('assertApksignerOutput', [
-        validApksigner.replace(/^Signer #1 certificate DN:.*\\n/m, ''),
+        validApksigner.replace(/^Signer #1 certificate DN:[^\n]*\n/m, ''),
         expectedSha,
       ]),
     ).toBeNull();
@@ -344,6 +344,11 @@ Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}
       'assertApksignerOutput',
       [validApksigner.replace('a'.repeat(64), 'b'.repeat(64)), expectedSha],
       /does not match official release keystore/i,
+    );
+    expectHelperToThrow(
+      'assertApksignerOutput',
+      [validApksigner.replace(`Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}\n`, ''), expectedSha],
+      /did not report any signer SHA-256 digest/i,
     );
     expectHelperToThrow(
       'assertApksignerOutput',
