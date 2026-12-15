@@ -15,7 +15,7 @@ An offline-first echocardiography reporting studio shared by an **Android app** 
 | **Very high-resolution image**                   | The report is laid out once (`computeReportLayout`) and painted to canvas at 1×–4× (96–384 dpi; 3× ≈ 288 dpi A4). PNG (lossless) or JPEG. Same layout object drives the on-screen preview, so preview == export.                                                                    |
 | **Store everything + backup**                    | Every report, finding and setting is persisted in IndexedDB. One-click **backup** produces a `.zip` containing `manifest.json` + one JSON file per report under `Patient/Year/Month/`, plus all settings. Restore validates the archive and refuses corrupt or future-format files. |
 | **Patient files, by date, with search**          | The archive files reports into patient folders (diacritic/hamza-insensitive grouping), then by study month with the newest first. Search runs across name, referrer, file number, date, conclusion and notes with AND semantics.                                                    |
-| **Built through GitHub**                         | Three workflows: `ci.yml` (verify), `android.yml` (APK), `desktop.yml` (NSIS installer + portable exe). Artefacts are uploaded to every run.                                                                                                                                        |
+| **Built through GitHub**                         | Four workflows: `ci.yml` (verify), `android.yml` (officially signed release APK), `release-android.yml` (versioned signed APK/AAB release), `desktop.yml` (NSIS installer + portable exe). Artefacts are uploaded to every run.                                                     |
 
 Additional: bilingual UI (English / العربية with RTL), live severity grading per measurement, "export every report" batch on desktop, auto-save before export, privacy switch to omit the patient name from file names.
 
@@ -90,14 +90,19 @@ npm run desktop:dist   # build NSIS installer + portable exe into release/
 
 ### Android APK
 
+Android builds require official release signing (`KEYSTORE_BASE64`, `KEYSTORE_STORE_PASSWORD`, `KEYSTORE_KEY_ALIAS`, `KEYSTORE_KEY_PASSWORD`). Debug, unsigned, and experimental APK builds are blocked by `scripts/android-signing.mjs` and the Gradle release guard:
+
 ```bash
 npm run build
 npx cap add android
 npx cap sync android
-cd android && ./gradlew assembleDebug   # → app/build/outputs/apk/debug/app-debug.apk
+npm run android:assets
+node scripts/android-signing.mjs configure
+cd android && ./gradlew assembleRelease   # → app/build/outputs/apk/release/app-release.apk
+cd .. && node scripts/android-signing.mjs verify-artifacts
 ```
 
-Requires JDK 21 and the Android SDK. CI performs exactly this sequence.
+Requires JDK 21, the Android SDK (`apksigner` / `aapt2`), and the official release keystore. CI enforces this exact sequence in both `Android APK` and `Android signed release`.
 
 ---
 
@@ -111,13 +116,14 @@ Reference ranges follow ASE/EACVI adult chamber quantification (2015) and the 20
 
 ## CI/CD
 
-| Workflow          | Trigger   | Output                                                                                       |
-| ----------------- | --------- | -------------------------------------------------------------------------------------------- |
-| `CI`              | push / PR | typecheck, lint, format check, 227 tests, production build + artefact checks                 |
-| `Android APK`     | push / PR | debug APK, verified to contain `AndroidManifest.xml`, `assets/public/index.html`, the banner |
-| `Windows Desktop` | push / PR | NSIS installer + portable exe, size-verified                                                 |
+| Workflow                 | Trigger            | Output                                                                                                                                |
+| ------------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `CI`                     | push / PR          | typecheck, lint, format check, tests, production build + artefact checks                                                              |
+| `Android APK`            | push / PR / manual | officially signed release APK (`app-release.apk`), signature-verified with `apksigner` and `aapt2`; debug/unsigned builds are blocked |
+| `Android signed release` | manual dispatch    | versioned, officially signed `app-release.apk` + `app-release.aab` + web update bundle, verified before publishing a GitHub Release   |
+| `Windows Desktop`        | push / PR          | NSIS installer + portable exe, size-verified                                                                                          |
 
-Builds are **unsigned**: no code-signing certificate is provisioned for this repository, so Windows SmartScreen will warn on first run and Android will require "install from unknown sources".
+Android builds (`Android APK` and `Android signed release`) **must** be officially signed using the repository keystore secrets (`KEYSTORE_BASE64`, `KEYSTORE_STORE_PASSWORD`, `KEYSTORE_KEY_ALIAS`, `KEYSTORE_KEY_PASSWORD`); debug, unsigned, or experimental builds fail immediately. Windows desktop builds remain **unsigned** because no Windows code-signing certificate is provisioned for this repository, so Windows SmartScreen will warn on first run.
 
 ---
 

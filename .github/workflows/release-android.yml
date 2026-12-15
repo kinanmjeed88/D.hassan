@@ -25,10 +25,26 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
+      - name: Require official release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+        run: node scripts/android-signing.mjs check-secrets
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Validate official release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
+        run: node scripts/android-signing.mjs validate-keystore
 
       - name: Increment patch version and build number
         id: version
@@ -69,37 +85,13 @@ jobs:
       - name: Generate Android launcher icons
         run: npm run android:assets
 
-      - name: Configure release signing and version code
-        shell: bash
+      - name: Configure official release signing, version code, and debug guard
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
           KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_STORE_PASSWORD KEYSTORE_KEY_ALIAS KEYSTORE_KEY_PASSWORD; do
-            if [ -z "${!name:-}" ]; then echo "::error::Missing repository secret: $name"; exit 1; fi
-          done
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/echo-release.keystore
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          import re
-          path = Path('android/app/build.gradle')
-          text = path.read_text()
-          text, code_count = re.subn(r'\bversionCode\s+\d+', f"versionCode {os.environ['VERSION_CODE']}", text, count=1)
-          text, name_count = re.subn(r"\bversionName\s+['\"][^'\"]+['\"]", f"versionName '{os.environ['VITE_APP_VERSION']}'", text, count=1)
-          if code_count != 1 or name_count != 1:
-              raise SystemExit('Could not find Android versionCode/versionName in generated Gradle file')
-          signing = '''\n    signingConfigs {\n        release {\n            storeFile file('echo-release.keystore')\n            storePassword System.getenv('KEYSTORE_STORE_PASSWORD')\n            keyAlias System.getenv('KEYSTORE_KEY_ALIAS')\n            keyPassword System.getenv('KEYSTORE_KEY_PASSWORD')\n        }\n    }\n'''
-          if 'signingConfigs {' not in text:
-              text = text.replace('android {', 'android {' + signing, 1)
-          text, release_count = re.subn(r'(buildTypes\s*\{\s*release\s*\{)', r'\1\n            signingConfig signingConfigs.release', text, count=1)
-          if release_count != 1:
-              raise SystemExit('Could not find Android release build type in generated Gradle file')
-          path.write_text(text)
-          PY
+        run: node scripts/android-signing.mjs configure
 
       - name: Assemble signed release APK and bundle
         working-directory: android
@@ -110,6 +102,7 @@ jobs:
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          chmod +x gradlew
           if ! ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace > /tmp/gradle-release.log 2>&1; then
             tail -120 /tmp/gradle-release.log
             python3 - <<'PY'
@@ -122,13 +115,22 @@ jobs:
           fi
           tail -30 /tmp/gradle-release.log
 
+      - name: Verify signed release APK and AAB and reject debug or unsigned builds
+        id: verify
+        run: node scripts/android-signing.mjs verify-artifacts --require-aab
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: node scripts/android-signing.mjs cleanup
+
       - name: Publish GitHub release
+        if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="android/app/build/outputs/apk/release/app-release.apk"
-          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          APK="${{ steps.verify.outputs.path }}"
+          AAB="${{ steps.verify.outputs.aab_path }}"
           test -s "$APK"
           test -s "$AAB"
           test -s "echo-web-update.zip"
