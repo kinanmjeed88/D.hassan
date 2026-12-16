@@ -9,6 +9,14 @@ export interface EchoBridge {
   saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
   revealPath(path: string): Promise<void>;
   appVersion(): Promise<string>;
+  /** Latest GitHub release payload (fetched by the main process, never the renderer). */
+  checkUpdate(): Promise<unknown>;
+  /** Downloads the release installer into the app's update folder; resolves its path. */
+  downloadUpdate(url: string, fileName: string): Promise<string>;
+  /** Launches a downloaded installer; the app quits so the upgrade can proceed. */
+  installUpdate(installerPath: string): Promise<void>;
+  /** Subscribe to download progress; returns the unsubscribe function. */
+  onUpdateProgress(listener: (percent: number | null) => void): () => void;
 }
 
 declare global {

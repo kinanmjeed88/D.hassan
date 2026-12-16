@@ -42,4 +42,23 @@ contextBridge.exposeInMainWorld('echoBridge', {
   revealPath: (targetPath) => ipcRenderer.invoke('echo:reveal-path', { targetPath: String(targetPath) }),
 
   appVersion: () => ipcRenderer.invoke('echo:app-version'),
+
+  // ------------------------------------------------------------- updates
+  // The renderer never fetches the network itself: the main process checks the
+  // release, downloads the installer into the app's own update folder and only
+  // launches a file that lives there.
+  checkUpdate: () => ipcRenderer.invoke('echo:update-check'),
+
+  downloadUpdate: (url, fileName) =>
+    ipcRenderer.invoke('echo:update-download', { url: String(url), fileName: String(fileName) }),
+
+  installUpdate: (installerPath) =>
+    ipcRenderer.invoke('echo:update-install', { installerPath: String(installerPath) }),
+
+  onUpdateProgress: (listener) => {
+    if (typeof listener !== 'function') throw new TypeError('expected a listener');
+    const handler = (_event, percent) => listener(typeof percent === 'number' ? percent : null);
+    ipcRenderer.on('echo:update-progress', handler);
+    return () => ipcRenderer.removeListener('echo:update-progress', handler);
+  },
 });

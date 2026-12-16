@@ -18,6 +18,45 @@ const path = require('node:path');
 const isDev = !app.isPackaged && process.env.ECHO_DEV === '1';
 const DEV_URL = process.env.ECHO_DEV_URL || 'http://localhost:5173';
 
+/**
+ * Release contract (must match `src/core/releases.ts`).
+ *
+ * Updates are pulled from this repository only, over HTTPS, and only from its
+ * `releases/download` path. The renderer asks the main process to do the work,
+ * so a compromised renderer cannot make the app download anything else.
+ */
+const RELEASES_API = 'https://api.github.com/repos/kinanmjeed88/D.hassan/releases/latest';
+const RELEASE_DOWNLOAD_PREFIX = '/kinanmjeed88/D.hassan/releases/download/';
+const UPDATE_DIR_NAME = 'echo-report-studio-updates';
+
+/** Windows taskbar identity + single instance, both required for a stable app. */
+app.setAppUserModelId('iq.drhassan.echoreport');
+
+const hasInstanceLock = app.requestSingleInstanceLock();
+if (!hasInstanceLock) {
+  // A second copy would race the first one over the same IndexedDB profile.
+  app.quit();
+}
+
+function isTrustedReleaseAssetUrl(value) {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === 'github.com' &&
+      !url.username &&
+      !url.password &&
+      url.pathname.startsWith(RELEASE_DOWNLOAD_PREFIX)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function updatesRoot() {
+  return path.join(app.getPath('temp'), UPDATE_DIR_NAME);
+}
+
 /** Report artefacts default to `Documents/Echo Report Studio`. */
 function exportsRoot() {
   return path.join(app.getPath('documents'), 'Echo Report Studio');
@@ -75,6 +114,9 @@ function createWindow() {
     const allowed = isDev ? url.startsWith(DEV_URL) : url.startsWith('file://');
     if (!allowed) event.preventDefault();
   });
+
+  // No renderer may open a second window or embed foreign content.
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault());
 
   if (isDev) {
     window.loadURL(DEV_URL);
@@ -150,6 +192,61 @@ ipcMain.handle('echo:reveal-path', async (_event, { targetPath }) => {
 
 ipcMain.handle('echo:app-version', () => app.getVersion());
 
+// ------------------------------------------------------------------ updates
+ipcMain.handle('echo:update-check', async () => {
+  const response = await fetch(RELEASES_API, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`release-check-failed:${response.status}`);
+  return response.json();
+});
+
+ipcMain.handle('echo:update-download', async (event, { url, fileName }) => {
+  if (!isTrustedReleaseAssetUrl(url)) throw new Error('untrusted-release-asset');
+  const directory = await ensureDir(updatesRoot());
+  const target = path.join(directory, safeRelativePath(fileName));
+  if (!target.toLowerCase().endsWith('.exe')) throw new Error('invalid-installer');
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(30 * 60_000) });
+  if (!response.ok || !response.body) throw new Error(`update-download-failed:${response.status}`);
+
+  const total = Number(response.headers.get('content-length') ?? 0);
+  const chunks = [];
+  let received = 0;
+  let reported = -1;
+  for await (const chunk of response.body) {
+    chunks.push(Buffer.from(chunk));
+    received += chunk.length;
+    if (total > 0) {
+      const percent = Math.min(99, Math.round((received / total) * 100));
+      if (percent !== reported) {
+        reported = percent;
+        event.sender.send('echo:update-progress', percent);
+      }
+    }
+  }
+  await fs.writeFile(target, Buffer.concat(chunks));
+  event.sender.send('echo:update-progress', 100);
+  return target;
+});
+
+ipcMain.handle('echo:update-install', async (_event, { installerPath }) => {
+  const resolved = path.resolve(String(installerPath));
+  const root = path.resolve(updatesRoot());
+  // Only a file this process downloaded into its own update folder may run.
+  if (!resolved.startsWith(root + path.sep) || !resolved.toLowerCase().endsWith('.exe')) {
+    throw new Error('invalid-installer');
+  }
+  const failure = await shell.openPath(resolved);
+  if (failure) throw new Error(`installer-launch-failed:${failure}`);
+  // Release the executable before NSIS replaces it.
+  setTimeout(() => app.quit(), 1500);
+});
+
 function buildFilters(mimeType) {
   switch (mimeType) {
     case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
@@ -165,11 +262,24 @@ function buildFilters(mimeType) {
   }
 }
 
+app.on('second-instance', () => {
+  const [window] = BrowserWindow.getAllWindows();
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
+
 app.whenReady().then(() => {
+  if (!hasInstanceLock) return;
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+// A renderer crash must not take the window down with it silently.
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 });
 
 app.on('window-all-closed', () => {

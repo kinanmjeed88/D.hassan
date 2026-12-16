@@ -27,12 +27,7 @@ export function SheetPreview({ report, boxHeights, clinic }: SheetPreviewProps):
       data-page-size="a4"
       style={{ aspectRatio: `${TEMPLATE_WIDTH} / ${pageHeight}` }}
     >
-      <SheetCanvas
-        report={report}
-        boxHeights={boxHeights}
-        narrative={{ report: report.reportText, conclusion: report.conclusion }}
-        clinic={clinic}
-      />
+      <SheetCanvas report={report} boxHeights={boxHeights} clinic={clinic} />
     </div>
   );
 }

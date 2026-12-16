@@ -4,6 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { EchoReport } from '@/core/report';
 import type { ClinicProfile } from '@/core/clinic';
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
+import { narrativeRichText, type NarrativeKey } from '@/core/narrative';
+import type { RichText } from '@/core/richText';
+import { RichTextEditor } from '@/ui/components/RichTextEditor';
 import { paintTemplate } from '@/core/template/paint';
 import { templateLayout } from '@/core/template/layout';
 import {
@@ -29,7 +32,6 @@ type SheetVars = React.CSSProperties & Record<`--${string}`, string>;
 export interface SheetCanvasProps {
   readonly report: EchoReport;
   readonly boxHeights: BoxHeights;
-  readonly narrative: { readonly report: string; readonly conclusion: string };
   /** Doctor / clinic identity block printed at the top of the page. */
   readonly clinic?: ClinicProfile;
   /**
@@ -52,7 +54,6 @@ export interface SheetCanvasProps {
 export function SheetCanvas({
   report,
   boxHeights,
-  narrative,
   clinic,
   paintCellValues = true,
   paintNarrative = true,
@@ -73,8 +74,10 @@ export function SheetCanvas({
         findings: paintCellValues
           ? report.findings
           : report.findings.map((finding) => ({ ...finding, value: '' })),
-        reportText: paintNarrative ? narrative.report : '',
-        conclusion: paintNarrative ? narrative.conclusion : '',
+        reportText: paintNarrative ? report.reportText : '',
+        conclusion: paintNarrative ? report.conclusion : '',
+        // Formatting belongs to the text: a blanked box prints no spans either.
+        narrativeFormat: paintNarrative ? report.narrativeFormat : null,
       },
       { boxHeights, clinic, hidePatientValues: !paintCellValues },
     );
@@ -83,16 +86,7 @@ export function SheetCanvas({
     const context = canvas.getContext('2d');
     if (!context) return;
     paintTemplate(context as never, layout, { scale: 1, images: clinicImageCache() });
-  }, [
-    boxHeights,
-    clinic,
-    logoRevision,
-    narrative.conclusion,
-    narrative.report,
-    paintCellValues,
-    paintNarrative,
-    report,
-  ]);
+  }, [boxHeights, clinic, logoRevision, paintCellValues, paintNarrative, report]);
 
   return <canvas ref={canvasRef} className="sheet-canvas" aria-hidden="true" />;
 }
@@ -101,7 +95,6 @@ export interface EditableSheetProps {
   readonly report: EchoReport;
   readonly language: Language;
   readonly boxHeights: BoxHeights;
-  readonly narrative: { readonly report: string; readonly conclusion: string };
   readonly clinic?: ClinicProfile;
   /**
    * `true` shows the resize handles and the fill-in hint (the "write on the
@@ -116,7 +109,8 @@ export interface EditableSheetProps {
     studyDate?: string;
   }) => void;
   readonly onFindingChange: (fieldId: string, value: string) => void;
-  readonly onNarrativeChange: (patch: { report?: string; conclusion?: string }) => void;
+  /** Formatted narrative edits; scoped to the Report and Conclusion boxes. */
+  readonly onNarrativeChange: (key: NarrativeKey, next: RichText) => void;
 }
 
 /**
@@ -137,7 +131,6 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     report,
     language,
     boxHeights,
-    narrative,
     clinic,
     chrome = true,
     onBoxHeightsChange,
@@ -271,7 +264,6 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         <SheetCanvas
           report={report}
           boxHeights={boxHeights}
-          narrative={narrative}
           clinic={clinic ?? DEFAULT_CLINIC_PROFILE}
           paintCellValues={false}
           paintNarrative={false}
@@ -309,24 +301,26 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           );
         })}
 
-        <textarea
-          className="sheet-cell sheet-text"
+        <RichTextEditor
+          className="sheet-text"
           style={textStyle(hotspots.boxes.report)}
-          value={narrative.report}
-          onChange={(event) => onNarrativeChange({ report: event.target.value })}
-          aria-label={language === 'ar' ? 'التقرير' : 'Report'}
-          dir="auto"
+          variant="page"
+          value={narrativeRichText(report, 'report')}
+          language={language}
+          ariaLabel={language === 'ar' ? 'التقرير' : 'Report'}
           placeholder={language === 'ar' ? 'اكتب التقرير هنا…' : 'Type the report here…'}
+          onChange={(next) => onNarrativeChange('report', next)}
         />
 
-        <textarea
-          className="sheet-cell sheet-text"
+        <RichTextEditor
+          className="sheet-text"
           style={textStyle(hotspots.boxes.conclusion)}
-          value={narrative.conclusion}
-          onChange={(event) => onNarrativeChange({ conclusion: event.target.value })}
-          aria-label={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
-          dir="auto"
+          variant="page"
+          value={narrativeRichText(report, 'conclusion')}
+          language={language}
+          ariaLabel={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
           placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
+          onChange={(next) => onNarrativeChange('conclusion', next)}
         />
 
         {chrome

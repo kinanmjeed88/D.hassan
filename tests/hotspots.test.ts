@@ -46,16 +46,17 @@ describe('templateHotspots — cells', () => {
     for (const cell of cells) expect(cell.align).toBe('right');
   });
 
-  it('exposes the seven printable parameters', () => {
+  it('exposes the eight printable parameters in reading order', () => {
     const parameterKeys = cells.filter((cell) => cell.kind === 'parameter').map((cell) => cell.key);
     expect(parameterKeys).toEqual([
       'field.lvef',
-      'field.la-diameter',
       'field.lvedd',
-      'field.ra-dimension',
-      'field.lvesd',
-      'field.pasp',
       'field.ivsd',
+      'field.la-diameter',
+      'field.pasp',
+      'field.tapse',
+      'field.aortic-annulus',
+      'field.ascending-aorta',
     ]);
   });
 

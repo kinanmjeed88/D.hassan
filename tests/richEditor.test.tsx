@@ -1,0 +1,252 @@
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { FormatToolbar, RichTextEditor } from '@/ui/components/RichTextEditor';
+import {
+  escapeHtml,
+  readRichText,
+  richTextToHtml,
+  selectionOffsets,
+  setSelectionOffsets,
+} from '@/ui/richTextDom';
+import { PLAIN_FORMAT, richTextOf, type RichText } from '@/core/richText';
+
+/** Selects `[start, end)` of the editor's text, the way a mouse drag would. */
+function select(root: HTMLElement, start: number, end: number): void {
+  act(() => {
+    setSelectionOffsets(root, start, end);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+}
+
+function renderEditor(value: RichText) {
+  const onChange = vi.fn();
+  const view = render(
+    <RichTextEditor
+      value={value}
+      language="en"
+      placeholder="Report findings"
+      ariaLabel="Report"
+      variant="form"
+      onChange={onChange}
+    />,
+  );
+  const editor = screen.getByLabelText('Report');
+  return { ...view, editor, onChange };
+}
+
+function lastRich(onChange: ReturnType<typeof vi.fn>): RichText {
+  const calls = onChange.mock.calls;
+  return calls[calls.length - 1]![0] as RichText;
+}
+
+describe('rich text editor', () => {
+  it('renders the model as styled text and reads it back unchanged', () => {
+    const value = richTextOf('Severe mitral regurgitation', [
+      { start: 0, end: 6, format: { bold: true, underline: true, scale: 1.3 } },
+    ]);
+    const { editor } = renderEditor(value);
+    expect(editor.textContent).toBe('Severe mitral regurgitation');
+    expect(editor.querySelector('span')?.style.fontWeight).toBe('700');
+
+    expect(readRichText(editor)).toEqual(value);
+  });
+
+  it('formats only the selected characters when a toolbar button is pressed', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Severe mitral regurgitation'));
+    fireEvent.focus(editor);
+    select(editor, 7, 13);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bold (Ctrl+B)' }));
+
+    const next = lastRich(onChange);
+    expect(next.text).toBe('Severe mitral regurgitation');
+    expect(next.spans).toEqual([{ start: 7, end: 13, format: { bold: true, underline: false, scale: 1 } }]);
+    // The box itself shows the emphasis, and nothing before the selection does.
+    expect(editor.querySelectorAll('span')).toHaveLength(1);
+    expect(editor.querySelector('span')?.textContent).toBe('mitral');
+  });
+
+  it('enlarges and underlines the same selection independently', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Severe mitral regurgitation'));
+    fireEvent.focus(editor);
+    select(editor, 7, 13);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge selected text' }));
+    expect(lastRich(onChange).spans[0]!.format.scale).toBe(1.3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Underline (Ctrl+U)' }));
+    const spans = lastRich(onChange).spans;
+    expect(spans).toHaveLength(1);
+    expect(spans[0]!.format).toEqual({ bold: false, underline: true, scale: 1.3 });
+  });
+
+  it('unformats the selection again with the clear button', () => {
+    const value = richTextOf('Severe mitral regurgitation', [
+      { start: 0, end: 6, format: { bold: true, underline: true, scale: 1.6 } },
+    ]);
+    const { editor, onChange } = renderEditor(value);
+    fireEvent.focus(editor);
+    select(editor, 0, 6);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear formatting' }));
+    expect(lastRich(onChange).spans).toEqual([]);
+  });
+
+  it('supports the usual keyboard shortcuts', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Severe mitral regurgitation'));
+    fireEvent.focus(editor);
+    select(editor, 0, 6);
+
+    fireEvent.keyDown(editor, { key: 'b', ctrlKey: true });
+    expect(lastRich(onChange).spans[0]!.format.bold).toBe(true);
+
+    fireEvent.keyDown(editor, { key: 'u', ctrlKey: true });
+    expect(lastRich(onChange).spans[0]!.format.underline).toBe(true);
+  });
+
+  it('formats the word under the caret when nothing is selected', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Severe mitral regurgitation'));
+    fireEvent.focus(editor);
+    select(editor, 9, 9);
+
+    fireEvent.keyDown(editor, { key: 'b', metaKey: true });
+    expect(lastRich(onChange).spans).toEqual([
+      { start: 7, end: 13, format: { bold: true, underline: false, scale: 1 } },
+    ]);
+  });
+
+  it('reads typed text back without losing the emphasis already in the box', () => {
+    const value = richTextOf('Severe', [
+      { start: 0, end: 6, format: { bold: true, underline: false, scale: 1 } },
+    ]);
+    const { editor, onChange } = renderEditor(value);
+
+    // Simulates the browser appending characters at the caret: the styled span
+    // stays, the new text is plain.
+    editor.append(document.createTextNode(' mitral'));
+    fireEvent.input(editor);
+    const next = lastRich(onChange);
+    expect(next.text).toBe('Severe mitral');
+    expect(next.spans).toEqual([{ start: 0, end: 6, format: { bold: true, underline: false, scale: 1 } }]);
+  });
+
+  it('accepts external updates without losing them on re-render', () => {
+    const { editor, rerender } = renderEditor(richTextOf('First report'));
+    const restored = richTextOf('Restored report', [
+      { start: 0, end: 8, format: { bold: true, underline: false, scale: 1 } },
+    ]);
+    rerender(
+      <RichTextEditor
+        value={restored}
+        language="en"
+        placeholder="Report findings"
+        ariaLabel="Report"
+        variant="form"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(editor.textContent).toBe('Restored report');
+    expect(readRichText(editor)).toEqual(restored);
+  });
+
+  it('pastes plain text only, never foreign markup', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Report'));
+    select(editor, 6, 6);
+    const clipboardData = {
+      getData: vi.fn(() => '<b style="color:red">bold</b>'),
+    };
+    fireEvent.paste(editor, { clipboardData });
+    expect(clipboardData.getData).toHaveBeenCalledWith('text/plain');
+    expect(lastRich(onChange).text).toBe('Report<b style="color:red">bold</b>');
+    expect(editor.querySelector('b')).toBeNull();
+  });
+
+  it('shows the formatting toolbar only while the box is focused', () => {
+    const { editor } = renderEditor(richTextOf('Severe'));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    fireEvent.focus(editor);
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+    fireEvent.blur(editor);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+  });
+
+  it('marks the buttons that match the current selection', () => {
+    const value = richTextOf('Severe', [
+      { start: 0, end: 6, format: { bold: true, underline: false, scale: 1.6 } },
+    ]);
+    const onAction = vi.fn();
+    render(
+      <FormatToolbar
+        anchor={document.createElement('div')}
+        format={value.spans[0]!.format}
+        language="en"
+        onAction={onAction}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Bold (Ctrl+B)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Enlarge selected text' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Underline (Ctrl+U)' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+});
+
+describe('rich text dom bridge', () => {
+  it('escapes markup so a clinical note can never inject html', () => {
+    expect(escapeHtml('<script>&"')).toBe('&lt;script&gt;&amp;"');
+    const html = richTextToHtml(richTextOf('<b>stenosis</b> & regurgitation'));
+    expect(html).toBe('&lt;b&gt;stenosis&lt;/b&gt; &amp; regurgitation');
+  });
+
+  it('round-trips every supported style through the editor markup', () => {
+    const value = richTextOf('A large underlined word\nand a second line', [
+      { start: 2, end: 7, format: { bold: true, underline: false, scale: 1.3 } },
+      { start: 8, end: 18, format: { bold: false, underline: true, scale: 1.6 } },
+    ]);
+    const root = document.createElement('div');
+    root.innerHTML = richTextToHtml(value);
+    const read = readRichText(root);
+    expect(read.text).toBe(value.text);
+    expect(read.spans).toEqual(value.spans);
+  });
+
+  it('reports no selection for a caret outside the editor', () => {
+    const root = document.createElement('div');
+    root.innerHTML = 'Report';
+    const outside = document.createElement('p');
+    outside.textContent = 'elsewhere';
+    document.body.append(root, outside);
+    const range = document.createRange();
+    range.setStart(outside.firstChild!, 2);
+    range.collapse(true);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    expect(selectionOffsets(root)).toBeNull();
+    root.remove();
+    outside.remove();
+  });
+
+  it('maps offsets onto the flattened text of nested spans', () => {
+    const root = document.createElement('div');
+    root.innerHTML = 'Severe <span style="font-weight:700">mitral</span> regurgitation';
+    document.body.append(root);
+    setSelectionOffsets(root, 7, 13);
+    expect(selectionOffsets(root)).toEqual({ start: 7, end: 13 });
+    expect(readRichText(root).spans).toEqual([
+      { start: 7, end: 13, format: { bold: true, underline: false, scale: 1 } },
+    ]);
+    root.remove();
+  });
+
+  it('treats an empty editor as plain text', () => {
+    const root = document.createElement('div');
+    expect(readRichText(root)).toEqual(richTextOf(''));
+    expect(readRichText(root).spans).toEqual([]);
+    expect(PLAIN_FORMAT).toEqual({ bold: false, underline: false, scale: 1 });
+  });
+});

@@ -1,4 +1,4 @@
-import type { ImageBlock, LineBlock, RectBlock, TemplateLayout, TextBlock } from './layout';
+import type { ImageBlock, LineBlock, RectBlock, TemplateLayout, TextBlock, TextRun } from './layout';
 
 /**
  * Structural subset of `CanvasRenderingContext2D` used by the painter.
@@ -160,17 +160,69 @@ function paintLine(context: Canvas2D, block: LineBlock): void {
 
 function paintText(context: Canvas2D, block: TextBlock): void {
   context.fillStyle = '#111111';
-  const weight = block.weight === 'bold' ? '700' : '400';
   // Arabic must be shaped right-to-left; set the paragraph direction explicitly
   // so the browser performs bidi resolution instead of painting raw order.
   context.direction = block.rtl ? 'rtl' : 'ltr';
   context.textAlign = block.align;
   context.textBaseline = 'alphabetic';
 
-  context.font = `${weight} ${block.size}px ${block.font}`;
+  if (block.runs && block.runs.length > 0) {
+    paintRuns(context, block, block.runs);
+    context.direction = 'ltr';
+    return;
+  }
+
+  context.font = fontFor(block.weight === 'bold', block.size, block.font);
   if (block.maxWidth) context.fillText(block.text, block.x, block.y, block.maxWidth);
   else context.fillText(block.text, block.x, block.y);
   context.direction = 'ltr';
+}
+
+/**
+ * Paints a formatted line run by run.
+ *
+ * Each run is measured with the same context that paints it, so the runs sit
+ * flush against each other at every export scale. A right-to-left line is
+ * anchored at its right edge and advances leftwards; an underline is drawn as a
+ * whole-pixel band under the run, which keeps the PDF/PNG output crisp.
+ */
+function paintRuns(context: Canvas2D, block: TextBlock, runs: readonly TextRun[]): void {
+  const rtl = block.rtl === true;
+  context.textAlign = rtl ? 'right' : 'left';
+  context.textBaseline = 'alphabetic';
+
+  // Measure the whole line first: the layout wrapped it with the template's
+  // font metrics, but the surface may substitute a wider font (Windows without
+  // Times, Android, a Linux export). Condensing the line uniformly keeps it off
+  // the box rule and keeps every run in proportion, instead of letting the last
+  // run run over the border.
+  const measured: { run: TextRun; width: number }[] = [];
+  for (const run of runs) {
+    if (run.text === '') continue;
+    context.font = fontFor(run.bold, run.size, block.font);
+    measured.push({ run, width: context.measureText(run.text).width });
+  }
+  const total = measured.reduce((sum, item) => sum + item.width, 0);
+  const limit = block.maxWidth ?? 0;
+  const factor = limit > 0 && total > limit ? limit / total : 1;
+
+  let cursor = block.x;
+  for (const { run, width } of measured) {
+    context.font = fontFor(run.bold, run.size, block.font);
+    const advance = width * factor;
+    context.fillText(run.text, cursor, block.y, advance);
+    if (run.underline) {
+      const thickness = Math.max(1, Math.round(run.size / 14));
+      const offset = Math.max(2, Math.round(run.size * 0.12));
+      const left = rtl ? cursor - advance : cursor;
+      context.fillRect(Math.round(left), Math.round(block.y + offset), Math.round(advance), thickness);
+    }
+    cursor += rtl ? -advance : advance;
+  }
+}
+
+function fontFor(bold: boolean, size: number, family: string): string {
+  return `${bold ? '700' : '400'} ${size}px ${family}`;
 }
 
 /**

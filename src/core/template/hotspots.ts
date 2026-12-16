@@ -195,17 +195,19 @@ export function printedLabel(fieldId: string): string {
     case 'ivsd':
       return 'IVS';
     case 'la-diameter':
-      return 'LA Dimension';
-    case 'ra-dimension':
-      return 'RA Dimension';
+      return 'LA dimension';
+    case 'aortic-annulus':
+      return 'Aortic ring';
+    case 'ascending-aorta':
+      return 'Ascending aorta';
     case 'pasp':
       return 'PASP';
     case 'lvef':
       return 'LVEF';
     case 'lvedd':
       return 'LVEDD';
-    case 'lvesd':
-      return 'LVESD';
+    case 'tapse':
+      return 'TAPSE';
     default: {
       const field = fieldById(fieldId);
       return field ? field.labelEn.replace(/\s*\(.*\)$/, '') : fieldId;

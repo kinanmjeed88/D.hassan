@@ -177,7 +177,7 @@ export const FIELDS: readonly FieldDefinition[] = [
   // ----------------------------------------------------------------- valves
   {
     id: 'aortic-annulus',
-    labelEn: 'Aortic annulus',
+    labelEn: 'Aortic ring',
     labelAr: 'حلقة الصمام الأبهري',
     section: 'valves',
     unit: 'mm',
@@ -197,6 +197,19 @@ export const FIELDS: readonly FieldDefinition[] = [
     precision: 0,
     hintEn: '≤37 mm normal at end-diastole',
     hintAr: '٣٧ ملم أو أقل طبيعي',
+  },
+  {
+    id: 'ascending-aorta',
+    labelEn: 'Ascending aorta',
+    labelAr: 'الشريان الأبهر الصاعد',
+    section: 'valves',
+    unit: 'mm',
+    normalMax: 35,
+    mildMax: 40,
+    moderateMax: 45,
+    precision: 0,
+    hintEn: '≤35 mm normal · 36–40 mm mild dilatation · 41–45 mm moderate',
+    hintAr: '٣٥ ملم أو أقل طبيعي · ٣٦–٤٠ توسع خفيف · ٤١–٤٥ توسع متوسط',
   },
   {
     id: 'aortic-stenosis',

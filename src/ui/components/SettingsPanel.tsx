@@ -11,7 +11,6 @@ import {
 } from '@/core/clinic';
 import { IMAGE_SCALE_MAX, IMAGE_SCALE_MIN, type AppSettings } from '@/core/settings';
 import { t, type Language } from '@/ui/i18n';
-import { APP_VERSION } from '@/ui/hooks/useStudio';
 import { TEXT_INPUT_GUARD } from '@/ui/hooks/usePatientName';
 import { AppMark } from '@/ui/components/AppMark';
 
@@ -19,6 +18,8 @@ export interface SettingsPanelProps {
   readonly settings: AppSettings;
   readonly language: Language;
   readonly platformKind: 'browser' | 'android' | 'desktop';
+  /** Version reported by the installed app shell (falls back to the bundle). */
+  readonly appVersion: string;
   readonly reportCount: number;
   readonly busy: boolean;
   readonly onChange: (patch: Partial<AppSettings>) => void;
@@ -26,8 +27,6 @@ export interface SettingsPanelProps {
   readonly onRestoreBackup: () => void;
   readonly onExportAll: () => void;
   readonly onCheckForUpdates?: () => void;
-  readonly checkingForUpdates?: boolean;
-  readonly updateCheckMessage?: string | null;
 }
 
 /** Largest logo accepted, in bytes (base64 grows ~4/3, kept well under 2 MB). */
@@ -35,6 +34,7 @@ const MAX_LOGO_BYTES = 1_400_000;
 
 export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
   const { settings, language, platformKind } = props;
+  const updatable = platformKind === 'android' || platformKind === 'desktop';
   const scale = settings.imageScale;
   const dpi = Math.round(scale * 96);
 
@@ -50,7 +50,7 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
             <div>
               <strong>{language === 'ar' ? 'استوديو تقارير الإيكو' : 'Echo Report Studio'}</strong>
               <p className="hint">
-                {language === 'ar' ? 'الإصدار' : 'Version'} {APP_VERSION} ·{' '}
+                {language === 'ar' ? 'الإصدار' : 'Version'} {props.appVersion} ·{' '}
                 {language === 'ar' ? 'رقم البناء' : 'Build'} {import.meta.env.VITE_BUILD_NUMBER ?? '1'}
               </p>
             </div>
@@ -62,31 +62,19 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
             ? language === 'ar'
               ? 'يتحقق التطبيق تلقائياً عند التشغيل، ويمكنك البحث عن تحديث يدوياً. يُنزّل ملف APK داخل التطبيق، ثم يعرض Android شاشة التثبيت الآمنة لتأكيد التحديث.'
               : 'Updates are checked at startup, or manually here. The APK downloads inside the app; Android then shows its secure installer for confirmation.'
-            : language === 'ar'
-              ? 'تحديثات التطبيق داخل التطبيق متاحة حالياً على Android فقط.'
-              : 'In-app updates are currently available on Android only.'}
+            : platformKind === 'desktop'
+              ? language === 'ar'
+                ? 'يتحقق برنامج الوندوز تلقائياً عند التشغيل، ويمكنك البحث عن تحديث يدوياً. يُنزّل مثبّت ويندوز ثم يُشغّل ويُغلق البرنامج لإكمال التحديث، وتبقى كل التقارير والإعدادات محفوظة.'
+                : 'The Windows app checks at startup, or manually here. It downloads the Windows installer, runs it and closes itself to finish; every report and setting is preserved.'
+              : language === 'ar'
+                ? 'تحديثات التطبيق داخل التطبيق متاحة في نسختي Android والوندوز المثبّتتين.'
+                : 'In-app updates are available in the installed Android and Windows builds.'}
         </p>
-        {platformKind === 'android' ? (
+        {updatable ? (
           <div className="update-settings-action">
-            <button
-              type="button"
-              className="button"
-              disabled={props.checkingForUpdates}
-              onClick={props.onCheckForUpdates}
-            >
-              {props.checkingForUpdates
-                ? language === 'ar'
-                  ? 'جارٍ التحقق…'
-                  : 'Checking…'
-                : language === 'ar'
-                  ? 'التحقق من التحديثات الآن'
-                  : 'Check for updates now'}
+            <button type="button" className="button" onClick={props.onCheckForUpdates}>
+              {language === 'ar' ? 'التحقق من التحديثات الآن' : 'Check for updates now'}
             </button>
-            {props.updateCheckMessage ? (
-              <span className="hint" role="status">
-                {props.updateCheckMessage}
-              </span>
-            ) : null}
           </div>
         ) : null}
       </section>
