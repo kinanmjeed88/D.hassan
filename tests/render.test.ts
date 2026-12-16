@@ -22,6 +22,7 @@ import {
   HEADER,
   HEADER_LOGO,
   HEADER_RULE,
+  SIGNATURE_LABEL,
   NARRATIVE_BOXES,
   PARAMETER_TABLE,
   PATIENT_GRID,
@@ -209,18 +210,33 @@ describe('templateLayout', () => {
     expect(texts).toContain('58 %');
     expect(texts).toContain('50 mm');
     expect(texts).toContain('28 mmHg');
-    // Reading order: row by row, left column then right column.
-    const positions = labels.map((label) => texts.indexOf(label));
-    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+
+    // Reading order is down the first column, then down the second: the label
+    // sequence must follow that path on the paper, not the row-major order in
+    // which the blocks happen to be built.
+    const placed = templateLayout(sheetReport())
+      .blocks.filter((block) => block.kind === 'text')
+      .map((block) => block as { text: string; x: number; y: number });
+    const order = labels.map((label) => {
+      const block = placed.find((candidate) => candidate.text === label)!;
+      return { label, x: block.x, y: block.y };
+    });
+    const leftEdge = Math.min(...order.map((entry) => entry.x));
+    const rightEdge = Math.max(...order.map((entry) => entry.x));
+    expect(rightEdge).toBeGreaterThan(leftEdge);
+    const path = [...order].sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+    expect(path.map((entry) => entry.label)).toEqual(labels);
+    // Four parameters per column, so the second column starts a new run.
+    expect(order.filter((entry) => entry.x === leftEdge)).toHaveLength(4);
   });
 
   it('never prints a ruled write-on line inside a value cell', () => {
-    // The blank sheet carries only the structural rules: the header rule, the
-    // table's frame/row/column rules and the footer's separating rule — ten in
-    // total. Not a single rule lives inside a value cell.
+    // The blank sheet carries only the structural rules of the header and the
+    // parameter table: nothing inside a value cell and nothing under the
+    // signature word.
     const lines = templateLayout(createEmptyReport()).blocks.filter((block) => block.kind === 'line');
-    // Header rule + 3 inner row rules + 5 inner column rules + 1 footer rule.
-    expect(lines).toHaveLength(1 + 3 + 5 + 1);
+    // Header rule + 3 inner row rules + 5 inner column rules.
+    expect(lines).toHaveLength(1 + 3 + 5);
 
     // A filled sheet adds no rule either.
     const filled = templateLayout(sheetReport()).blocks.filter((block) => block.kind === 'line');
@@ -232,7 +248,8 @@ describe('templateLayout', () => {
       (block) =>
         block.kind === 'text' && block.y > PARAMETER_TABLE.rows[0]! && block.y < PARAMETER_TABLE.rows.at(-1)!,
     );
-    // Labels only: LVEF/LVEDD, IVS/LA dimension, PASP/TAPSE, Aortic ring/Ascending aorta.
+    // Labels only: LVEF/LVEDD/IVS/LA dimension down the left column, then
+    // PASP/TAPSE/Aortic ring/Ascending aorta down the right one.
     expect(table).toHaveLength(8);
     for (const block of table) expect(block).not.toMatchObject({ text: 'mmHg' });
   });
@@ -319,7 +336,20 @@ describe('templateLayout', () => {
     const ids = PARAMETER_SLOTS.flat().filter(
       (id): id is NonNullable<(typeof PARAMETER_SLOTS)[number][number]> => id !== null,
     );
+    // `PARAMETER_SLOTS` is row-major ([left, right] per row); read down each
+    // column to recover the doctor's order.
     expect(ids).toEqual([
+      'lvef',
+      'pasp',
+      'lvedd',
+      'tapse',
+      'ivsd',
+      'aortic-annulus',
+      'la-diameter',
+      'ascending-aorta',
+    ]);
+    const columns = [ids.filter((_, index) => index % 2 === 0), ids.filter((_, index) => index % 2 === 1)];
+    expect([...columns[0]!, ...columns[1]!]).toEqual([
       'lvef',
       'lvedd',
       'ivsd',
@@ -520,6 +550,36 @@ describe('enlarged narrative', () => {
     for (const [, , , maxWidth] of line) expect(maxWidth).toBeGreaterThan(0);
     const total = line.reduce((sum, [, , , maxWidth]) => sum + (maxWidth ?? 0), 0);
     expect(total).toBeLessThanOrEqual(block!.maxWidth + 2);
+  });
+});
+
+describe('signature band', () => {
+  const signatureBlock = () =>
+    templateLayout(sheetReport()).blocks.find(
+      (block) => block.kind === 'text' && (block as { text: string }).text === SIGNATURE_LABEL,
+    ) as { text: string; x: number; y: number; align: string; size: number } | undefined;
+
+  it('prints the word alone, right-aligned on the closing row', () => {
+    const block = signatureBlock();
+    expect(block).toBeDefined();
+    expect(block!.align).toBe('right');
+    expect(block!.x).toBe(NARRATIVE_BOXES.report.x + NARRATIVE_BOXES.report.width);
+  });
+
+  it('has no rule under it', () => {
+    const lines = templateLayout(sheetReport()).blocks.filter(
+      (block) => block.kind === 'line' && (block as { y1: number }).y1 >= FOOTER.top,
+    );
+    expect(lines).toHaveLength(0);
+  });
+
+  it('is lifted clear of the paper edge', () => {
+    const block = signatureBlock()!;
+    // Above the print-safe margin, with the lift the doctor asked for, and
+    // still inside the page.
+    expect(block.y).toBeLessThanOrEqual(FOOTER.bottom - FOOTER.padding - 40);
+    expect(block.y).toBeGreaterThan(FOOTER.top);
+    expect(block.y + block.size).toBeLessThan(FOOTER.bottom);
   });
 });
 

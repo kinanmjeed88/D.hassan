@@ -6,9 +6,9 @@
  * always offers these fields whichever filter is active — a parameter that is
  * printed on the page must always be fillable from the form.
  *
- * Reading order is left-to-right, top-to-bottom, exactly as the doctor reads the
- * sheet: LVEF · LVEDD / IVS · LA dimension / PASP · TAPSE / Aortic ring ·
- * Ascending aorta.
+ * Reading order is down the first column, then down the second, exactly as the
+ * doctor reads the sheet: LVEF · LVEDD · IVS · LA dimension, then PASP · TAPSE ·
+ * Aortic ring · Ascending aorta.
  */
 export const PRINTED_PARAMETER_FIELD_IDS = [
   'lvef',
@@ -49,12 +49,19 @@ export const PRINTED_PARAMETER_ROWS = PRINTED_PARAMETER_FIELD_IDS.length / 2;
 
 /**
  * The printed grid: pairs of field IDs, one pair per table row.
- * A `null` slot means the cell exists on the paper but carries no parameter.
+ *
+ * The sheet is filled *down* each column, not across: the first half of the list
+ * runs down the left column and the second half down the right one, so the
+ * doctor reads LVEF → LVEDD → IVS → LA dimension and then PASP → TAPSE → Aortic
+ * ring → Ascending aorta. A `null` slot means the cell exists on the paper but
+ * carries no parameter (an odd-length list leaves the last right cell empty).
  */
 export function printedParameterLayout(): readonly (readonly [string | null, string | null])[] {
-  const rows: (string | null)[][] = [];
-  for (let index = 0; index < PRINTED_PARAMETER_FIELD_IDS.length; index += 2) {
-    rows.push([PRINTED_PARAMETER_FIELD_IDS[index] ?? null, PRINTED_PARAMETER_FIELD_IDS[index + 1] ?? null]);
+  const ids = PRINTED_PARAMETER_FIELD_IDS;
+  const rows = Math.ceil(ids.length / 2);
+  const layout: (readonly [string | null, string | null])[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    layout.push([ids[row] ?? null, ids[row + rows] ?? null] as const);
   }
-  return rows.map((row) => [row[0] ?? null, row[1] ?? null] as const);
+  return layout;
 }

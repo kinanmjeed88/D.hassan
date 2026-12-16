@@ -261,14 +261,24 @@ describe('formatted narrative', () => {
 });
 
 describe('signature band', () => {
+  /** Everything the page prints after its last box: the closing band. */
+  function bandOf(xml: string): string {
+    const tail = xml.slice(xml.lastIndexOf('</w:tbl>'));
+    return tail.slice(0, tail.indexOf('<w:sectPr')).trim();
+  }
+
   it('prints the word signature at the foot of the page instead of a stamp', async () => {
     const xml = documentXml(await packReportDocx(buildReport()));
-    expect(xml).toContain(SIGNATURE_LABEL);
-    // The stamp label and its framed box are gone by request: the band is one
-    // rule (a single-cell table) followed by the word itself.
     expect(xml).not.toContain('الختم');
-    const band = xml.slice(xml.lastIndexOf('<w:tbl>'));
-    expect((band.match(/<w:tc>/g) ?? []).length).toBe(1);
+
+    const band = bandOf(xml);
+    expect(band).toContain(`<w:t xml:space="preserve">${SIGNATURE_LABEL}</w:t>`);
+    // One right-aligned paragraph and nothing else: no rule beneath the word
+    // (by request) and no second table acting as a signature line.
+    expect(band.match(/<w:p>/g) ?? []).toHaveLength(1);
+    expect(band).toContain('<w:jc w:val="right"/>');
+    expect(band).not.toContain('<w:pBdr>');
+    expect(band).not.toContain('<w:tbl>');
   });
 
   it('keeps the doctor name out of the foot of the page', async () => {
@@ -278,9 +288,10 @@ describe('signature band', () => {
       }),
     );
     // The name is still printed in the identity block at the top, but the
-    // signature band itself only carries the word `signature`.
+    // closing band itself only carries the word `signature`.
     expect(xml).toContain('Dr. Custom Signature');
-    const band = xml.slice(xml.lastIndexOf('<w:tbl>'));
+    expect(xml.indexOf('Dr. Custom Signature')).toBeLessThan(xml.indexOf('<w:tbl>'));
+    const band = bandOf(xml);
     expect(band).not.toContain('Dr. Custom Signature');
     expect(band).toContain(SIGNATURE_LABEL);
   });

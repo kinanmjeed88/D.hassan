@@ -279,16 +279,14 @@ const RESIZE_MIN = 80;
  *
  * The band lives inside the A4 page (the sheet is *always* one A4 sheet), in the
  * blank strip that the reference sheet keeps under the conclusion box. It holds
- * one ruled line to sign on and the word `signature`; the printed doctor name
- * and the stamp frame of the earlier sheet are gone by request.
+ * the single word `signature`, right-aligned: by request there is no rule under
+ * it, and no printed doctor name or stamp frame either.
  */
 export const FOOTER = {
   /** Top of the band: below the template's own conclusion box, in the tail. */
   top: NARRATIVE_BOXES.conclusion.y + NARRATIVE_BOXES.conclusion.height,
   /** Bottom of the band: the page's bottom margin. */
   bottom: TEMPLATE_HEIGHT,
-  /** Rule separating the band from the report body. */
-  ruleWeight: RULE_THIN,
   /** Type size of the printed `signature` label. */
   labelSizePt: ENTRY_SIZE_PT,
   /**
@@ -298,29 +296,23 @@ export const FOOTER = {
    * every border, so nothing here is allowed closer to the paper's edge.
    */
   padding: 28,
+  /**
+   * Extra lift of the word above that print-safe margin: with no rule to sit
+   * on, the label rises a little so it does not hang off the paper's edge.
+   */
+  labelLift: 24,
 } as const;
 
 /**
- * The signature line the doctor signs on.
+ * Baseline of the printed `signature` label.
  *
- * It spans the full width of the narrative boxes so the line reads as the
- * closing row of the document, exactly like the hand-signed sheet.
- */
-export function signatureRule(): { x1: number; y: number; x2: number } {
-  return {
-    x1: NARRATIVE_BOXES.report.x,
-    x2: NARRATIVE_BOXES.report.x + NARRATIVE_BOXES.report.width,
-    y: FOOTER.bottom - FOOTER.padding,
-  };
-}
-
-/**
- * Baseline of the printed `signature` label: sitting just above the signature
- * line, right-aligned like every other entry on the sheet.
+ * Measured up from the print-safe margin (descent + padding) and lifted once
+ * more by `FOOTER.labelLift`, so the word sits clear of the paper edge with no
+ * rule beneath it.
  */
 export function signatureBaseline(): number {
-  const rule = signatureRule();
-  return rule.y - Math.round(ptToPx(FOOTER.labelSizePt) * 0.95);
+  const descent = Math.round(ptToPx(FOOTER.labelSizePt) * 0.95);
+  return FOOTER.bottom - FOOTER.padding - descent - FOOTER.labelLift;
 }
 
 /** The only text printed in the signature band. */
