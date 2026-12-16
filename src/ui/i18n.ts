@@ -102,6 +102,21 @@ export const STRINGS: Dictionary = {
     en: 'Restore signed wording',
     ar: 'استعادة النص الأصلي',
   },
+  formatting: { en: 'Text formatting', ar: 'تنسيق النص' },
+  formatBold: { en: 'Bold (Ctrl+B)', ar: 'غامق (Ctrl+B)' },
+  formatUnderline: { en: 'Underline (Ctrl+U)', ar: 'تحته خط (Ctrl+U)' },
+  formatEnlarge: { en: 'Enlarge selected text', ar: 'تكبير النص المحدد' },
+  formatClear: { en: 'Clear formatting', ar: 'إزالة التنسيق' },
+  selectToFormat: {
+    en: 'Select a word or a sentence, then use the formatting buttons.',
+    ar: 'حدّد كلمة أو جملة ثم استخدم أزرار التنسيق.',
+  },
+  signatureLabel: { en: 'Signature', ar: 'التوقيع' },
+  reportPlaceholder: {
+    en: 'Type the report here…',
+    ar: 'اكتب التقرير هنا…',
+  },
+  conclusionPlaceholder: { en: 'Conclusion…', ar: 'الاستنتاج…' },
 };
 
 export function t(key: keyof typeof STRINGS, language: Language): string {

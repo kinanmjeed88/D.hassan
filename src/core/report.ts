@@ -1,9 +1,10 @@
 import { parseMeasurement } from './severity';
+import { normaliseSpans, type FormatSpan, type NarrativeFormatting } from './richText';
 import { filterById, isFilterId, DEFAULT_FILTER_ID } from '@/data/filters';
 import type { ReferenceAlgorithm } from './types';
 
 /** Bump only when the persisted shape changes in a non-additive way. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /**
  * How the report is presented in the editor.
@@ -60,6 +61,12 @@ export interface EchoReport {
   reportText: string;
   /** Impression / conclusion. */
   conclusion: string;
+  /**
+   * Optional character formatting for the two narratives (bold, underline,
+   * size). `null` = both boxes are plain text, which is what every report
+   * created before formatting existed looks like.
+   */
+  narrativeFormat: NarrativeFormatting | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,6 +102,7 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
     findings: [],
     reportText: '',
     conclusion: '',
+    narrativeFormat: null,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -190,6 +198,8 @@ export function parseReport(input: unknown): EchoReport | null {
   }
 
   const studyDate = asString(patient['studyDate']);
+  const reportText = asString(record['reportText']);
+  const conclusion = asString(record['conclusion']);
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
@@ -205,11 +215,32 @@ export function parseReport(input: unknown): EchoReport | null {
     },
     filterId: isFilterId(filterIdRaw) ? filterIdRaw : DEFAULT_FILTER_ID,
     findings,
-    reportText: asString(record['reportText']),
-    conclusion: asString(record['conclusion']),
+    reportText,
+    conclusion,
+    narrativeFormat: parseNarrativeFormatting(record['narrativeFormat'], reportText, conclusion),
     createdAt,
     updatedAt: asString(record['updatedAt']) || createdAt,
   };
+}
+
+/**
+ * Parses the persisted narrative formatting.
+ *
+ * Legacy reports (plain strings, or no field at all) parse to `null`, and a
+ * formatting value whose ranges no longer match its text is clipped instead of
+ * rejected — a hand-edited backup must never lose the clinical narrative.
+ */
+function parseNarrativeFormatting(
+  value: unknown,
+  reportText: string,
+  conclusion: string,
+): NarrativeFormatting | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const record = value as Record<string, unknown>;
+  const report = normaliseSpans(record['report'], reportText.length);
+  const summary = normaliseSpans(record['conclusion'], conclusion.length);
+  if (report.length === 0 && summary.length === 0) return null;
+  return { report: report as FormatSpan[], conclusion: summary as FormatSpan[] };
 }
 
 /** Validates persisted box heights; a partial or invalid value becomes `null`. */

@@ -1,5 +1,6 @@
 import { FIELDS, SECTION_LABELS, fieldById, sortFields } from '@/data/fields';
 import { filterById } from '@/data/filters';
+import { PRINTED_PARAMETER_FIELD_IDS } from '@/data/printed';
 import type { FieldDefinition, FieldSection, ReferenceAlgorithm } from './types';
 
 export interface PanelRow {
@@ -19,19 +20,20 @@ export interface PanelSection {
  * Builds the parameter panel for a filter from a set of captured values.
  *
  * The panel is the join between the filter definition (which parameters the
- * study must report) and the findings map (what the clinician measured). Fields
- * missing from the findings map simply render empty, which keeps the UI usable
- * halfway through a study.
+ * study must report) and the findings map (what the clinician measured) *plus*
+ * every parameter printed in the `Parameter Values` box: a cell that is on the
+ * paper must always be fillable from the form, whatever filter is active.
+ * Fields missing from the findings map simply render empty, which keeps the UI
+ * usable halfway through a study.
  */
 export function buildPanel(
   filterId: ReferenceAlgorithm,
   values: ReadonlyMap<string, { value: string; note: string }>,
 ): PanelSection[] {
   const filter = filterById(filterId);
+  const fieldIds = [...new Set([...filter.fieldIds, ...PRINTED_PARAMETER_FIELD_IDS])];
   const fields = sortFields(
-    filter.fieldIds
-      .map((id) => fieldById(id))
-      .filter((field): field is FieldDefinition => field !== undefined),
+    fieldIds.map((id) => fieldById(id)).filter((field): field is FieldDefinition => field !== undefined),
   );
 
   const grouped = new Map<FieldSection, PanelRow[]>();
@@ -59,12 +61,16 @@ export function fieldsOutsideFilter(filterId: ReferenceAlgorithm): readonly Fiel
   return FIELDS.filter((field) => !filter.fieldIds.includes(field.id));
 }
 
-/** The summary fields (the "Parameter Values" box) of the active filter. */
-export function summaryFields(filterId: ReferenceAlgorithm): readonly FieldDefinition[] {
-  const filter = filterById(filterId);
-  return filter.summaryFieldIds
-    .map((id) => fieldById(id))
-    .filter((field): field is FieldDefinition => field !== undefined);
+/**
+ * Fields printed in the `Parameter Values` box, in reading order.
+ *
+ * The box is fixed (it is the doctor's paper), so this list does not depend on
+ * the filter — only the panel does.
+ */
+export function printedFields(): readonly FieldDefinition[] {
+  return PRINTED_PARAMETER_FIELD_IDS.map((id) => fieldById(id)).filter(
+    (field): field is FieldDefinition => field !== undefined,
+  );
 }
 
 /**

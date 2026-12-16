@@ -14,6 +14,8 @@ import {
   bodyCapacity,
   requiredBoxHeight,
 } from '@/core/template/layout';
+import { PARAMETER_COLUMNS } from '@/core/template/geometry';
+import { printedParameterLabel } from '@/data/printed';
 import { clampScale, exportSize, paintTemplate } from '@/core/template/paint';
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
 import {
@@ -34,6 +36,7 @@ import {
 } from '@/core/template/geometry';
 import { describeHotspots } from './helpers/hotspots';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
+import { fieldById } from '@/data/fields';
 import type { EchoReport } from '@/core/report';
 
 function sheetReport(): EchoReport {
@@ -185,16 +188,30 @@ describe('templateLayout', () => {
     expect(texts).toContain('Dr. Karim');
   });
 
-  it('prints the seven table parameters with their units', () => {
+  it('prints the eight table parameters in the order of the doctor sheet', () => {
     const texts = templateLayout(sheetReport())
       .blocks.filter((block) => block.kind === 'text')
       .map((block) => (block as { text: string }).text);
-    for (const label of ['LVEF', 'LVEDD', 'LVESD', 'IVS', 'LA Dimension', 'RA Dimension', 'PASP']) {
-      expect(texts).toContain(label);
-    }
+    const labels = [
+      'LVEF',
+      'LVEDD',
+      'IVS',
+      'LA dimension',
+      'PASP',
+      'TAPSE',
+      'Aortic ring',
+      'Ascending aorta',
+    ];
+    for (const label of labels) expect(texts).toContain(label);
+    // Removed by request and therefore never printed.
+    expect(texts).not.toContain('LVESD');
+    expect(texts).not.toContain('RA Dimension');
     expect(texts).toContain('58 %');
     expect(texts).toContain('50 mm');
     expect(texts).toContain('28 mmHg');
+    // Reading order: row by row, left column then right column.
+    const positions = labels.map((label) => texts.indexOf(label));
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
   it('never prints a ruled write-on line inside a value cell', () => {
@@ -215,8 +232,8 @@ describe('templateLayout', () => {
       (block) =>
         block.kind === 'text' && block.y > PARAMETER_TABLE.rows[0]! && block.y < PARAMETER_TABLE.rows.at(-1)!,
     );
-    // Labels only: LVEF/LA, LVEDD/RA, LVESD/PASP, IVS.
-    expect(table).toHaveLength(7);
+    // Labels only: LVEF/LVEDD, IVS/LA dimension, PASP/TAPSE, Aortic ring/Ascending aorta.
+    expect(table).toHaveLength(8);
     for (const block of table) expect(block).not.toMatchObject({ text: 'mmHg' });
   });
 
@@ -302,7 +319,17 @@ describe('templateLayout', () => {
     const ids = PARAMETER_SLOTS.flat().filter(
       (id): id is NonNullable<(typeof PARAMETER_SLOTS)[number][number]> => id !== null,
     );
-    expect(ids).toEqual(['lvef', 'la-diameter', 'lvedd', 'ra-dimension', 'lvesd', 'pasp', 'ivsd']);
+    expect(ids).toEqual([
+      'lvef',
+      'lvedd',
+      'ivsd',
+      'la-diameter',
+      'pasp',
+      'tapse',
+      'aortic-annulus',
+      'ascending-aorta',
+    ]);
+    for (const id of ids) expect(fieldById(id)).toBeDefined();
   });
 
   it('prints the three section headings', () => {
@@ -405,6 +432,97 @@ describe('body box helpers', () => {
   });
 });
 
+describe('printed parameter table', () => {
+  it('fits every printed label inside its column without condensing it', () => {
+    const size = (PARAMETER_TABLE.labelSizePt * 167.6) / 72;
+    const edges = PARAMETER_COLUMNS;
+    expect(edges).toHaveLength(5);
+    expect(edges[0]).toBe(PARAMETER_TABLE.x);
+    expect(edges[4]).toBe(PARAMETER_TABLE.x + PARAMETER_TABLE.width);
+    for (const edge of edges) expect(Number.isFinite(edge)).toBe(true);
+
+    for (const [rowIndex, row] of PARAMETER_SLOTS.entries()) {
+      for (const [columnIndex, fieldId] of row.entries()) {
+        if (fieldId === null) continue;
+        const label = printedParameterLabel(fieldId);
+        // Label column of this half of the table, from the cell edges.
+        const left = edges[columnIndex * 2]!;
+        const right = edges[columnIndex * 2 + 1]!;
+        const advance = estimateTextWidth(label, size) * 1.06;
+        expect(advance + 2 * PARAMETER_TABLE.labelPadding).toBeLessThan(right - left);
+        // And the value that follows has room for the widest capture.
+        const valueWidth = edges[columnIndex * 2 + 2]! - right;
+        expect(valueWidth).toBeGreaterThan(
+          estimateTextWidth('120 mmHg', size) + 2 * PARAMETER_TABLE.labelPadding,
+        );
+        expect(rowIndex).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('keeps the paper extents of the signed sheet', () => {
+    expect(PARAMETER_COLUMNS[0]).toBe(190);
+    expect(PARAMETER_COLUMNS[4]).toBe(1195);
+    expect(PARAMETER_TABLE.rows).toEqual([574, 630, 686, 742, 801]);
+  });
+});
+
+describe('enlarged narrative', () => {
+  it('keeps an enlarged first word below the box rule', () => {
+    const report = {
+      ...sheetReport(),
+      reportText: 'Severe stenosis.',
+      narrativeFormat: {
+        report: [{ start: 0, end: 6, format: { bold: true, underline: false, scale: 1.6 } }],
+        conclusion: [],
+      },
+    };
+    const layout = templateLayout(report);
+    const block = layout.blocks.find(
+      (candidate) => candidate.kind === 'text' && candidate.runs !== undefined,
+    ) as { y: number; size: number } | undefined;
+    expect(block).toBeDefined();
+    // The ascender of the enlarged line stays inside the 3 px border.
+    expect(block!.y - block!.size * 0.8).toBeGreaterThan(NARRATIVE_BOXES.report.y + 3);
+  });
+
+  it('condenses a line that the surface measures wider than its box', () => {
+    const report = {
+      ...sheetReport(),
+      reportText: 'Severe stenosis of the aortic valve with calcification.',
+      narrativeFormat: {
+        report: [
+          { start: 0, end: 6, format: { bold: true, underline: true, scale: 1.3 } },
+          { start: 7, end: 15, format: { bold: true, underline: false, scale: 1 } },
+        ],
+        conclusion: [],
+      },
+    };
+    const layout = templateLayout(report);
+    const block = layout.blocks.find(
+      (candidate) => candidate.kind === 'text' && candidate.runs !== undefined,
+    ) as { maxWidth: number; x: number; runs: { text: string }[] } | undefined;
+    expect(block).toBeDefined();
+
+    // A surface whose font is twice as wide as the template assumed.
+    const context = {
+      ...recorder().context,
+      measureText: vi.fn((text: string) => ({ width: estimateTextWidth(text, 32) * 2 })),
+    };
+    paintTemplate(context, layout);
+
+    const drawn = (
+      context.fillText as unknown as { mock: { calls: [string, number, number, number?][] } }
+    ).mock.calls.filter(([text]) => text !== '');
+    const line = drawn.filter(([text]) => block!.runs.some((run) => run.text.includes(text)));
+    expect(line.length).toBeGreaterThan(0);
+    // Every run is told its condensed advance, so the line stops at the rule.
+    for (const [, , , maxWidth] of line) expect(maxWidth).toBeGreaterThan(0);
+    const total = line.reduce((sum, [, , , maxWidth]) => sum + (maxWidth ?? 0), 0);
+    expect(total).toBeLessThanOrEqual(block!.maxWidth + 2);
+  });
+});
+
 describe('paintTemplate', () => {
   it('paints every text block and applies the scale', () => {
     const layout = templateLayout(sheetReport());
@@ -437,6 +555,60 @@ describe('paintTemplate', () => {
       expect(block.size).toBeCloseTo(((title ? 18 : isHeading ? 16 : 14) * 167.6) / 72);
     }
   });
+  it('paints formatted narrative run by run with weight, underline and size', () => {
+    const report = {
+      ...sheetReport(),
+      reportText: 'Severe disease.',
+      narrativeFormat: {
+        report: [{ start: 0, end: 6, format: { bold: true, underline: true, scale: 1.6 } }],
+        conclusion: [],
+      },
+    };
+    const layout = templateLayout(report);
+    const painted: { text: string; font: string; size: number }[] = [];
+    let font = '';
+    const context = {
+      ...recorder().context,
+      fillText: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
+    };
+    Object.defineProperty(context, 'font', {
+      get: () => font,
+      set: (value: string) => {
+        font = value;
+      },
+    });
+    (context.fillText as unknown as { mockImplementation: (fn: () => void) => void }).mockImplementation(
+      function (this: unknown, text: string) {
+        painted.push({ text, font, size: Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 0) });
+      } as never,
+    );
+
+    paintTemplate(context, layout);
+
+    const severe = painted.find((run) => run.text === 'Severe');
+    const rest = painted.find((run) => run.text === ' disease.');
+    expect(severe).toBeDefined();
+    expect(rest).toBeDefined();
+    // Weight, size and underline are per run, not per block.
+    expect(severe!.font).toMatch(/^700 /);
+    expect(rest!.font).toMatch(/^400 /);
+    expect(severe!.size).toBeGreaterThan(rest!.size);
+    // The underline is a crisp band under the emphasised run only.
+    const bands = (context.fillRect as unknown as { mock: { calls: number[][] } }).mock.calls;
+    const underline = bands.filter(([, , width, height]) => width === 48 && (height ?? 0) >= 2);
+    expect(underline).toHaveLength(1);
+  });
+
+  it('paints a plain narrative as one block per line, untouched', () => {
+    const layout = templateLayout(sheetReport());
+    const block = layout.blocks.find(
+      (candidate) => candidate.kind === 'text' && candidate.text === 'Normal LV size and systolic function.',
+    );
+    expect(block).toBeDefined();
+    expect((block as { runs?: unknown[] }).runs).toBeUndefined();
+  });
+
   it('keeps bilingual baselines apart and refuses to save a truncated image', async () => {
     const report = {
       ...sheetReport(),

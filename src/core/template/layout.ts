@@ -1,15 +1,18 @@
 import { DEFAULT_CLINIC_PROFILE, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
-import { startsArabic } from '@/core/render/textMetrics';
+import { narrativeRichText } from '@/core/narrative';
 import { valueWithUnit } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
-import type { FieldDefinition } from '@/core/types';
 import { fieldById } from '@/data/fields';
+import { printedParameterLabel } from '@/data/printed';
+import { estimateTextWidth, lineHeightFor, startsArabic } from '@/core/render/textMetrics';
 import {
-  estimateTextWidth,
-  isArabicText as isArabic,
-  lineHeightFor,
-  wrapToWidth,
-} from '@/core/render/textMetrics';
+  PLAIN_FORMAT,
+  isPlainFormat,
+  richTextOf,
+  wrapRichText,
+  type RichText,
+  type RichTextRun,
+} from '@/core/richText';
 import type { TextSpec } from './geometry';
 import {
   ARABIC_STACK,
@@ -35,8 +38,7 @@ import {
   printPixels,
   signatureBaseline,
   signatureRule,
-  stampBox,
-  STAMP_LABEL,
+  SIGNATURE_LABEL,
 } from './geometry';
 
 /**
@@ -47,6 +49,17 @@ import {
  * template's own pixel space (1387 × 1962 for A4), so the preview is a faithful
  * 1:1 preview of the printed page.
  */
+
+/**
+ * One styled piece of a mixed-format line. `size` is an absolute px size so the
+ * painter never has to know how the narrative was formatted.
+ */
+export interface TextRun {
+  readonly text: string;
+  readonly size: number;
+  readonly bold: boolean;
+  readonly underline: boolean;
+}
 
 export interface TextBlock {
   readonly kind: 'text';
@@ -62,6 +75,12 @@ export interface TextBlock {
   readonly rtl?: boolean;
   /** Horizontal limit only: never change the print point size. */
   readonly maxWidth?: number;
+  /**
+   * Styled runs of a formatted narrative line. Omitted for every uniform line
+   * (the whole printed table, the header, the footer), so the painter keeps its
+   * single fast path wherever no emphasis exists.
+   */
+  readonly runs?: readonly TextRun[];
 }
 
 export interface RectBlock {
@@ -174,7 +193,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     lineWidth: BOX_BORDER_WEIGHT,
   };
   blocks.push(reportBox);
-  const body = bodyTextBlocks(report.reportText, reportBox);
+  const body = bodyTextBlocks(narrativeRichText(report, 'report'), reportBox);
   blocks.push(...body.visible);
 
   // -------------------------------------------------------------- conclusion
@@ -193,11 +212,11 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     lineWidth: BOX_BORDER_WEIGHT,
   };
   blocks.push(conclusionBox);
-  const summary = bodyTextBlocks(report.conclusion, conclusionBox);
+  const summary = bodyTextBlocks(narrativeRichText(report, 'conclusion'), conclusionBox);
   blocks.push(...summary.visible);
 
   const contentBottom = conclusionBox.y + conclusionBox.height;
-  blocks.push(...footerBlocks(clinic));
+  blocks.push(...footerBlocks());
 
   return {
     width: TEMPLATE_WIDTH,
@@ -213,70 +232,38 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
 
 // ------------------------------------------------------------------ footer
 /**
- * Signature band at the foot of the page: the doctor's name above a signature
- * rule, and an empty framed box for the clinic stamp on the right.
+ * Signature band at the foot of the page.
  *
- * The name comes from the same clinic profile as the header, so renaming the
- * doctor in Settings updates both ends of the sheet. The stamp box is drawn
- * empty on purpose — it is where the physical stamp goes. Everything is kept
- * inside the print-safe margin so nothing is clipped when the page is printed.
+ * One ruled line to sign on and the word `signature`, right-aligned like every
+ * other entry on the sheet. The printed doctor name and the stamp frame were
+ * removed by request; the band keeps its position inside the print-safe margin
+ * so nothing is ever clipped when the page is printed.
  */
-function footerBlocks(clinic: ClinicProfile): LayoutBlock[] {
-  const blocks: LayoutBlock[] = [];
-  const { ruleWeight, nameSizePt, stampLabelSizePt } = FOOTER;
+function footerBlocks(): LayoutBlock[] {
+  const { ruleWeight, labelSizePt } = FOOTER;
 
   const rule = signatureRule();
-  blocks.push({
-    kind: 'line',
-    x1: rule.x1,
-    y1: rule.y,
-    x2: rule.x2,
-    y2: rule.y,
-    color: INK,
-    width: ruleWeight,
-  });
-
-  const frame = stampBox();
-  const frameBlock: RectBlock = {
-    kind: 'rect',
-    x: frame.x,
-    y: frame.y,
-    width: frame.width,
-    height: frame.height,
-    stroke: INK,
-    lineWidth: FOOTER.stamp.weight,
-  };
-  blocks.push(frameBlock);
-
-  const stampLabelSize = printPixels(stampLabelSizePt);
-  blocks.push({
-    kind: 'text',
-    x: frameBlock.x + frameBlock.width / 2,
-    y: frameBlock.y + frameBlock.height - 12,
-    text: STAMP_LABEL,
-    size: stampLabelSize,
-    font: SERIF_STACK,
-    align: 'center',
-    maxWidth: frameBlock.width - 16,
-    rtl: true,
-  });
-
-  // The name sits above the signature rule, right-aligned like every other
-  // entry on the sheet.
-  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
-  if (signature !== '') {
-    blocks.push({
+  const blocks: LayoutBlock[] = [
+    {
+      kind: 'line',
+      x1: rule.x1,
+      y1: rule.y,
+      x2: rule.x2,
+      y2: rule.y,
+      color: INK,
+      width: ruleWeight,
+    },
+    {
       kind: 'text',
       x: rule.x2,
       y: signatureBaseline(),
-      text: signature,
-      size: printPixels(nameSizePt),
-      font: isArabic(signature) ? ARABIC_STACK : SERIF_STACK,
+      text: SIGNATURE_LABEL,
+      size: printPixels(labelSizePt),
+      font: SERIF_STACK,
       align: 'right',
-      rtl: isArabic(signature),
       maxWidth: rule.x2 - rule.x1,
-    });
-  }
+    },
+  ];
 
   return blocks;
 }
@@ -576,7 +563,7 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
         kind: 'text',
         x: labelX,
         y: baseline,
-        text: printedLabel(field),
+        text: printedParameterLabel(field.id),
         size: labelSize,
         maxWidth: valueLeft - labelX - 2 * pad,
         font: SERIF_STACK,
@@ -610,34 +597,35 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
   return blocks;
 }
 
-/** Printed table label. The template abbreviates two parameters. */
-function printedLabel(field: FieldDefinition): string {
-  switch (field.id) {
-    case 'ivsd':
-      return 'IVS';
-    case 'la-diameter':
-      return 'LA Dimension';
-    case 'ra-dimension':
-      return 'RA Dimension';
-    default:
-      return field.labelEn.replace(/\s*\(.*\)$/, '');
-  }
-}
-
 // ----------------------------------------------------------- free-text box
 const BODY_SIZE_PT = ENTRY_SIZE_PT;
 const BODY_INSET_X = 18;
 const BODY_INSET_Y = Math.ceil(printPixels(BODY_SIZE_PT)) + 4;
-/** Borrow only unused space from the adjacent section before refusing overflow. */
+/**
+ * Borrow only unused space from the adjacent section before refusing overflow.
+ *
+ * `narrativeFormat` is optional so callers that only know the two strings (some
+ * tests, and older integrations) keep working; a report always carries the real
+ * value, and formatting only ever *adds* height.
+ */
 export function fitNarratives(
-  report: Pick<EchoReport, 'reportText' | 'conclusion'>,
+  report: Pick<EchoReport, 'reportText' | 'conclusion'> & {
+    readonly narrativeFormat?: EchoReport['narrativeFormat'];
+  },
   requested: { report: number; conclusion: number },
 ) {
   const fitted = fitBoxesToPage(requested, fitPriority(requested));
-  const needed = (text: string) =>
-    Math.max(RESIZE.minHeight, requiredBoxHeight(text, NARRATIVE_BOXES.report.width));
-  const body = needed(report.reportText),
-    summary = needed(report.conclusion);
+  const formatting = report.narrativeFormat ?? null;
+  const needed = (key: 'report' | 'conclusion') =>
+    Math.max(
+      RESIZE.minHeight,
+      requiredBoxHeight(
+        richTextOf(key === 'report' ? report.reportText : report.conclusion, formatting?.[key]),
+        NARRATIVE_BOXES.report.width,
+      ),
+    );
+  const body = needed('report');
+  const summary = needed('conclusion');
   if (body + summary > BOX_CAPACITY) return fitted;
   const height = Math.min(BOX_CAPACITY - summary, Math.max(fitted.report, body));
   return {
@@ -646,38 +634,92 @@ export function fitNarratives(
   };
 }
 
-function bodyTextBlocks(text: string, box: RectBlock) {
-  const size = printPixels(BODY_SIZE_PT);
+/**
+ * Lays a narrative box out line by line.
+ *
+ * A box holds whole lines only: the loop stops as soon as the next line would
+ * cross the printed border and reports the overflow instead of printing text
+ * over the rule or onto a second page.
+ */
+function bodyTextBlocks(text: RichText, box: RectBlock) {
+  const baseSize = printPixels(BODY_SIZE_PT);
   const maxWidth = box.width - BODY_INSET_X * 2;
-  const lines = text.trim() ? wrapToWidth(text, maxWidth, size) : [];
-  const capacity = bodyCapacity(box.height);
-  const visible = lines.slice(0, capacity).map((line, index): TextBlock => {
-    const rtl = startsArabic(line);
-    return {
+  const lines = text.text.trim() === '' ? [] : wrapRichText(text, maxWidth, baseSize);
+  const bottom = box.y + box.height;
+  const visible: TextBlock[] = [];
+  // An enlarged first word is taller than the base line, so its baseline moves
+  // down until the ascender clears the top rule instead of printing over it.
+  const ascentOf = (size: number): number => Math.ceil(size * 0.8);
+  const firstAscent = lines.length > 0 ? ascentOf(lines[0]!.size) : 0;
+  let cursor = box.y + BODY_INSET_Y + Math.max(0, firstAscent - ascentOf(baseSize));
+  let overflow = false;
+
+  for (const line of lines) {
+    // Descenders plus the box's bottom rule must stay inside the paper.
+    const descent = Math.ceil(line.size * 0.35) + 8;
+    if (cursor + descent > bottom) {
+      overflow = true;
+      break;
+    }
+    const runs = line.runs.map((run) => textRun(run, baseSize));
+    const formatted = line.runs.some((run) => !isPlainFormat(run.format));
+    const plainLine = line.runs.map((run) => run.text).join('');
+    visible.push({
       kind: 'text',
-      x: rtl ? box.x + box.width - BODY_INSET_X : box.x + BODY_INSET_X,
-      y: box.y + BODY_INSET_Y + index * lineHeightFor(size),
-      text: line,
-      size,
+      x: line.rtl ? box.x + box.width - BODY_INSET_X : box.x + BODY_INSET_X,
+      y: cursor,
+      text: plainLine,
+      size: line.size,
       maxWidth,
-      font: rtl ? ARABIC_STACK : SERIF_STACK,
-      align: rtl ? 'right' : 'left',
-      rtl,
-    };
-  });
-  return { visible, overflow: lines.length > capacity };
+      font: line.rtl ? ARABIC_STACK : SERIF_STACK,
+      align: line.rtl ? 'right' : 'left',
+      rtl: line.rtl,
+      runs: formatted ? runs : undefined,
+    });
+    cursor += lineHeightFor(line.size);
+  }
+
+  return { visible, overflow };
 }
+
+/** Absolute px size + decorations of one rich run at the layout's base size. */
+function textRun(run: RichTextRun, baseSize: number): TextRun {
+  const format = run.format ?? PLAIN_FORMAT;
+  return {
+    text: run.text,
+    size: baseSize * format.scale,
+    bold: format.bold,
+    underline: format.underline,
+  };
+}
+
 // Include the descent and bottom border below the last baseline.
 const firstLineHeight = BODY_INSET_Y + Math.ceil(printPixels(BODY_SIZE_PT) * 0.35) + 8;
+
+/** Whole base-size lines that fit inside a box (used by the tests and hints). */
 export function bodyCapacity(boxHeight: number): number {
   return Math.max(
     0,
     1 + Math.floor((boxHeight - firstLineHeight) / lineHeightFor(printPixels(BODY_SIZE_PT))),
   );
 }
-export function requiredBoxHeight(text: string, boxWidth: number): number {
-  const size = printPixels(BODY_SIZE_PT);
-  const count = wrapToWidth(text, boxWidth - 2 * BODY_INSET_X, size).length;
-  return firstLineHeight + (count - 1) * lineHeightFor(size);
+
+/**
+ * Height a narrative needs inside `boxWidth`, in template px.
+ *
+ * Each line is as tall as its largest run, so emphasised text can never collide
+ * with the line below it.
+ */
+export function requiredBoxHeight(text: RichText | string, boxWidth: number): number {
+  const baseSize = printPixels(BODY_SIZE_PT);
+  const rich = typeof text === 'string' ? richTextOf(text) : text;
+  const lines = wrapRichText(rich, boxWidth - 2 * BODY_INSET_X, baseSize);
+  let height = BODY_INSET_Y;
+  for (let index = 0; index < lines.length - 1; index += 1) {
+    height += lineHeightFor(lines[index]!.size);
+  }
+  const last = lines[lines.length - 1]!;
+  return height + Math.ceil(last.size * 0.35) + 8;
 }
+
 export { BODY_INSET_X, BODY_INSET_Y, BODY_SIZE_PT };

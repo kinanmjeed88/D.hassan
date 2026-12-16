@@ -12,6 +12,8 @@
  */
 
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
+import { estimateTextWidth } from '@/core/render/textMetrics';
+import { printedParameterLabel, printedParameterLayout } from '@/data/printed';
 
 export const ENTRY_SIZE_PT = 14;
 export const HEADING_SIZE_PT = 16;
@@ -155,26 +157,80 @@ export const PATIENT_GRID = {
  */
 export const HEADER_RULE = { x: 83, width: 1218, y: 518, weight: RULE_MEDIUM } as const;
 
-/** Parameter table: 5 columns × 4 body rows, every cell ruled. */
+/**
+ * Parameter table: 5 columns × 4 body rows, every cell ruled.
+ *
+ * The printed parameters are declared once in `data/printed.ts` (LVEF, LVEDD,
+ * IVS, LA dimension, PASP, TAPSE, Aortic ring, Ascending aorta) and paired here
+ * as `[left column, right column]` per row, which is exactly how the paper is
+ * read. `rows` therefore always has `PRINTED_PARAMETER_ROWS + 1` edges.
+ */
+const TABLE_LABEL_PADDING = 14;
+/** Space kept between a label and its rule so no glyph touches the line. */
+const LABEL_COLUMN_SLACK = 12;
+/** Times New Roman bold sets a little wider than the regular advances. */
+const BOLD_ADVANCE_FACTOR = 1.06;
+/** A value column narrower than this would condense "28 mmHg" noticeably. */
+const MIN_VALUE_COLUMN = 180;
+/** Column edges measured on the signed sheet, used only if the labels fit. */
+const REFERENCE_COLUMNS = [190, 395, 692, 897, 1195] as const;
+const TABLE_X = 190;
+const TABLE_WIDTH = 1005;
+
+/** Width one label column needs so its widest label prints uncut. */
+function labelColumnWidth(labels: readonly string[], size: number): number {
+  const widest = labels.reduce(
+    (width, label) => Math.max(width, estimateTextWidth(label, size) * BOLD_ADVANCE_FACTOR),
+    0,
+  );
+  return Math.ceil(widest) + 2 * TABLE_LABEL_PADDING + LABEL_COLUMN_SLACK;
+}
+
+/**
+ * Edges of the four printed columns (label, value, label, value).
+ *
+ * The table keeps the extents measured on the signed sheet; only the internal
+ * rules move, so the doctor's longer labels ("Ascending aorta") print at full
+ * size instead of being condensed into a cell that was drawn for "IVS".
+ */
+function parameterTableColumns(): readonly [number, number, number, number, number] {
+  const layout = printedParameterLayout();
+  const size = printPixels(ENTRY_SIZE_PT);
+  const left = labelColumnWidth(
+    layout.map((row) => printedParameterLabel(row[0])),
+    size,
+  );
+  const right = labelColumnWidth(
+    layout.map((row) => printedParameterLabel(row[1])),
+    size,
+  );
+  const room = TABLE_WIDTH - left - right;
+  if (room < 2 * MIN_VALUE_COLUMN) return REFERENCE_COLUMNS;
+  const valueWidth = Math.floor(room / 2);
+  const second = TABLE_X + left;
+  const third = second + valueWidth;
+  const fourth = third + right;
+  return [TABLE_X, second, third, fourth, TABLE_X + TABLE_WIDTH];
+}
+
+/** Column edges of the printed parameter table. */
+export const PARAMETER_COLUMNS = parameterTableColumns();
+
 export const PARAMETER_TABLE = {
-  x: 190,
+  x: TABLE_X,
   // Inclusive extents x190–1194 (1005 px) and y574–801; rules are hairline
   // (1 px at this resolution), as on the signed sheet.
-  width: 1005,
-  columns: [190, 395, 692, 897, 1195] as const,
+  width: TABLE_WIDTH,
+  columns: PARAMETER_COLUMNS,
+  /** Horizontal rules: four measured body rows between 574 and 801. */
   rows: [574, 630, 686, 742, 801] as const,
   borderWeight: 1,
   labelSizePt: ENTRY_SIZE_PT,
   /** Type size of a captured value; the cell shrinks it if it would overflow. */
   valueSizePt: ENTRY_SIZE_PT,
-  labelPadding: 14,
+  labelPadding: TABLE_LABEL_PADDING,
   /** Print order of the sheet: [left column, right column] per row. */
-  layout: [
-    ['lvef', 'la-diameter'],
-    ['lvedd', 'ra-dimension'],
-    ['lvesd', 'pasp'],
-    ['ivsd', null],
-  ] as const,
+  layout: printedParameterLayout(),
 } as const;
 
 /** Section headings. Widths measured so the type matches the reference. */
@@ -219,10 +275,12 @@ export const BOX_BORDER_WEIGHT = 3;
 const RESIZE_MIN = 80;
 
 /**
- * Bottom signature band: the doctor's name and a stamp box.
+ * Bottom signature band.
  *
  * The band lives inside the A4 page (the sheet is *always* one A4 sheet), in the
- * blank strip that the reference sheet keeps under the conclusion box.
+ * blank strip that the reference sheet keeps under the conclusion box. It holds
+ * one ruled line to sign on and the word `signature`; the printed doctor name
+ * and the stamp frame of the earlier sheet are gone by request.
  */
 export const FOOTER = {
   /** Top of the band: below the template's own conclusion box, in the tail. */
@@ -231,10 +289,8 @@ export const FOOTER = {
   bottom: TEMPLATE_HEIGHT,
   /** Rule separating the band from the report body. */
   ruleWeight: RULE_THIN,
-  /** Stamp frame, right-aligned like the rest of the sheet. */
-  stamp: { right: 1298, width: 236, height: 92, weight: RULE_THIN },
-  nameSizePt: ENTRY_SIZE_PT,
-  stampLabelSizePt: ENTRY_SIZE_PT,
+  /** Type size of the printed `signature` label. */
+  labelSizePt: ENTRY_SIZE_PT,
   /**
    * Inner margin above the band and below it.
    *
@@ -247,51 +303,28 @@ export const FOOTER = {
 /**
  * The signature line the doctor signs on.
  *
- * Drawn across the free part of the band (left of the stamp) so the name has a
- * real line to sit above, exactly like the hand-signed sheet.
+ * It spans the full width of the narrative boxes so the line reads as the
+ * closing row of the document, exactly like the hand-signed sheet.
  */
 export function signatureRule(): { x1: number; y: number; x2: number } {
-  const frame = stampBox();
   return {
     x1: NARRATIVE_BOXES.report.x,
-    x2: frame.x - FOOTER_SIGNATURE_GAP,
+    x2: NARRATIVE_BOXES.report.x + NARRATIVE_BOXES.report.width,
     y: FOOTER.bottom - FOOTER.padding,
   };
 }
 
 /**
- * The stamp frame's rectangle in author px.
- *
- * Computed rather than written out so canvas, overlay and Word cannot drift
- * apart; it is anchored to the page's bottom margin, which keeps the band
- * visually balanced under the conclusion box.
- */
-export function stampBox(): { x: number; y: number; width: number; height: number } {
-  const { stamp, padding } = FOOTER;
-  return {
-    x: stamp.right - stamp.width,
-    // Both the frame and the signature line are anchored to the safe margin, so
-    // the band reads as one row rather than two floating elements.
-    y: FOOTER.bottom - padding - stamp.height,
-    width: stamp.width,
-    height: stamp.height,
-  };
-}
-
-/**
- * Baseline of the doctor's name: sitting just above the signature line, the way
- * a printed signature block is laid out.
+ * Baseline of the printed `signature` label: sitting just above the signature
+ * line, right-aligned like every other entry on the sheet.
  */
 export function signatureBaseline(): number {
   const rule = signatureRule();
-  return rule.y - Math.round(ptToPx(FOOTER.nameSizePt) * 0.95);
+  return rule.y - Math.round(ptToPx(FOOTER.labelSizePt) * 0.95);
 }
 
-/** Label printed inside the (otherwise empty) stamp frame. */
-export const STAMP_LABEL = 'الختم';
-
-/** Gap between the signature line and the stamp frame. */
-export const FOOTER_SIGNATURE_GAP = 24;
+/** The only text printed in the signature band. */
+export const SIGNATURE_LABEL = 'signature';
 
 /**
  * Vertical distance between the report box bottom and the conclusion box top.

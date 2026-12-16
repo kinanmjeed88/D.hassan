@@ -2,8 +2,10 @@ import type { FilterDefinition, ReferenceAlgorithm } from '@/core/types';
 
 /**
  * Filter presets. Each preset is a curated *view* over the shared field
- * catalogue: it decides which parameters are offered, in which order, and which
- * ones are promoted to the summary box of the Word report.
+ * catalogue: it decides which parameters the worksheet offers and in which
+ * order. The printed `Parameter Values` box is fixed by the doctor's paper and
+ * is added by `buildPanel` for every filter, so the eight printed measurements
+ * are always fillable.
  *
  * Adding a filter never changes stored reports — reports persist the filter id
  * plus the captured values, so historic documents keep rendering exactly as
@@ -30,6 +32,7 @@ export const FILTERS: readonly FilterDefinition[] = [
       'tapse',
       'aortic-annulus',
       'aortic-root',
+      'ascending-aorta',
       'aortic-stenosis',
       'aortic-regurgitation',
       'mitral-regurgitation',
@@ -46,7 +49,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'pericardial-effusion',
       'mapse',
     ],
-    summaryFieldIds: ['lvef', 'lvedd', 'lvesd', 'ivsd', 'la-diameter', 'ra-dimension', 'pasp'],
   },
   {
     id: 'heart-failure',
@@ -71,7 +73,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'ivc-diameter',
       'pericardial-effusion',
     ],
-    summaryFieldIds: ['lvef', 'lvedd', 'lvesd', 'la-volume-index', 'e-over-prime', 'pasp'],
   },
   {
     id: 'valvular',
@@ -85,6 +86,7 @@ export const FILTERS: readonly FilterDefinition[] = [
       'la-diameter',
       'aortic-annulus',
       'aortic-root',
+      'ascending-aorta',
       'aortic-stenosis',
       'aortic-valve-area',
       'aortic-regurgitation',
@@ -93,14 +95,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'pasp',
       'e-wave',
       'a-wave',
-    ],
-    summaryFieldIds: [
-      'lvef',
-      'aortic-annulus',
-      'aortic-root',
-      'aortic-stenosis',
-      'mitral-regurgitation',
-      'pasp',
     ],
   },
   {
@@ -126,7 +120,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'aortic-regurgitation',
       'pericardial-effusion',
     ],
-    summaryFieldIds: ['lvef', 'rv-diameter', 'tapse', 'ra-dimension', 'pasp'],
   },
   {
     id: 'post-op',
@@ -146,7 +139,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'mitral-regurgitation',
       'tricuspid-regurgitation',
     ],
-    summaryFieldIds: ['lvef', 'lvedd', 'lvesd', 'pasp', 'pericardial-effusion'],
   },
   {
     id: 'constrained',
@@ -169,7 +161,6 @@ export const FILTERS: readonly FilterDefinition[] = [
       'pericardial-effusion',
       'pasp',
     ],
-    summaryFieldIds: ['lvef', 'la-volume-index', 'e-a-ratio', 'e-over-prime', 'ivc-diameter'],
   },
 ] as const;
 

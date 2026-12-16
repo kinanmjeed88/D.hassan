@@ -10,11 +10,14 @@ import {
   TableLayoutType,
   TableRow,
   TextRun,
+  UnderlineType,
   VerticalAlign,
   WidthType,
 } from 'docx';
 import { DEFAULT_CLINIC_PROFILE, clinicLogoBytes, type ClinicLogo, type ClinicProfile } from '@/core/clinic';
+import { narrativeRichText } from '@/core/narrative';
 import { startsArabic } from '@/core/render/textMetrics';
+import { richTextParagraphs, type RichText } from '@/core/richText';
 import { valueWithUnit } from '@/core/panel';
 import type { EchoReport } from '@/core/report';
 import { fieldById } from '@/data/fields';
@@ -22,7 +25,6 @@ import {
   BOX_BORDER_WEIGHT,
   fitBoxesToPage,
   FOOTER,
-  FOOTER_SIGNATURE_GAP,
   HEADER,
   HEADER_RULE,
   NARRATIVE_BOXES,
@@ -30,8 +32,7 @@ import {
   ENTRY_SIZE_PT,
   PATIENT_GRID,
   SECTION_HEADINGS,
-  stampBox,
-  STAMP_LABEL,
+  SIGNATURE_LABEL,
   HEADING_SIZE_PT,
 } from '@/core/template/geometry';
 import { ageDateBox, fitPriority, formatIsoDate, PARAMETER_SLOTS } from '@/core/template/layout';
@@ -154,38 +155,30 @@ function buildBody(
 
   children.push(parameterTable(report));
   children.push(heading(SECTION_HEADINGS.report.text));
-  children.push(narrativeBox(report.reportText, reportHeight));
+  children.push(narrativeBox(narrativeRichText(report, 'report'), reportHeight));
   children.push(heading(SECTION_HEADINGS.conclusion.text));
-  children.push(narrativeBox(report.conclusion, conclusionHeight));
-  children.push(...signatureBand(clinic));
+  children.push(narrativeBox(narrativeRichText(report, 'conclusion'), conclusionHeight));
+  children.push(...signatureBand());
 
   return children;
 }
 
 /**
- * Signature band at the foot of the page: a rule, the doctor's name and an
- * empty framed box for the stamp.
+ * Signature band at the foot of the page: one ruled line and the word
+ * `signature`, right-aligned exactly as on the canvas sheet.
  *
- * The layout mirrors the canvas: the stamp frame is `FOOTER.stamp` wide on the
- * right, and the name is right-aligned in the space left of it.
+ * The doctor name and stamp frame of the earlier layout are gone, so Word and
+ * the printed preview cannot diverge.
  */
-function signatureBand(clinic: ClinicProfile): Child[] {
-  const { nameSizePt, stampLabelSizePt, ruleWeight } = FOOTER;
-  const frame = stampBox();
-  const nameWidthPx = frame.x - FOOTER_SIGNATURE_GAP - NARRATIVE_BOXES.conclusion.x;
-  const signature = `${clinic.doctorTitle} ${clinic.doctorName}`.trim();
-  const border = {
-    style: BorderStyle.SINGLE,
-    size: Math.max(2, Math.round((FOOTER.stamp.weight / DPI) * 72 * 2)),
-    color: '111111',
-  };
+function signatureBand(): Child[] {
+  const { labelSizePt, ruleWeight } = FOOTER;
 
   return [
     // Separating rule: a one-row table with only its top border visible keeps
     // the exact width of the narrative boxes.
     new Table({
-      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
-      columnWidths: [twips(NARRATIVE_BOXES.conclusion.width)],
+      width: { size: twips(NARRATIVE_BOXES.report.width), type: WidthType.DXA },
+      columnWidths: [twips(NARRATIVE_BOXES.report.width)],
       alignment: AlignmentType.CENTER,
       layout: TableLayoutType.FIXED,
       rows: [
@@ -194,7 +187,11 @@ function signatureBand(clinic: ClinicProfile): Child[] {
           children: [
             new TableCell({
               borders: {
-                top: { ...border, size: Math.max(1, Math.round((ruleWeight / DPI) * 72 * 2)) },
+                top: {
+                  style: BorderStyle.SINGLE,
+                  size: Math.max(1, Math.round((ruleWeight / DPI) * 72 * 2)),
+                  color: '111111',
+                },
                 bottom: TRANSPARENT,
                 left: TRANSPARENT,
                 right: TRANSPARENT,
@@ -205,69 +202,14 @@ function signatureBand(clinic: ClinicProfile): Child[] {
         }),
       ],
     }),
-
-    new Table({
-      width: { size: twips(NARRATIVE_BOXES.conclusion.width), type: WidthType.DXA },
-      columnWidths: [twips(nameWidthPx), twips(frame.width)],
-      alignment: AlignmentType.CENTER,
-      layout: TableLayoutType.FIXED,
-      borders: {
-        top: TRANSPARENT,
-        bottom: TRANSPARENT,
-        left: TRANSPARENT,
-        right: TRANSPARENT,
-        insideHorizontal: TRANSPARENT,
-        insideVertical: TRANSPARENT,
-      },
-      rows: [
-        new TableRow({
-          height: { value: twips(frame.height), rule: 'atLeast' },
-          children: [
-            // Doctor's name, vertically centred against the stamp box.
-            new TableCell({
-              borders: {
-                top: TRANSPARENT,
-                bottom: TRANSPARENT,
-                left: TRANSPARENT,
-                right: TRANSPARENT,
-              },
-              verticalAlign: VerticalAlign.CENTER,
-              margins: { top: 0, bottom: 0, left: 0, right: 120 },
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  children: [
-                    new TextRun({
-                      text: signature,
-                      font: FONT,
-                      size: Math.round(nameSizePt * 2),
-                      rightToLeft: /[\u0600-\u06FF]/.test(signature),
-                    }),
-                  ],
-                }),
-              ],
-            }),
-            // The stamp frame is intentionally empty: it is stamped by hand.
-            new TableCell({
-              borders: { top: border, bottom: border, left: border, right: border },
-              verticalAlign: VerticalAlign.BOTTOM,
-              margins: { top: 60, bottom: 60, left: 60, right: 60 },
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.CENTER,
-                  children: [
-                    new TextRun({
-                      text: STAMP_LABEL,
-                      font: FONT,
-                      size: Math.round(stampLabelSizePt * 2),
-                      color: '888888',
-                      rightToLeft: true,
-                    }),
-                  ],
-                }),
-              ],
-            }),
-          ],
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 60, after: 0 },
+      children: [
+        new TextRun({
+          text: SIGNATURE_LABEL,
+          font: FONT,
+          size: Math.round(labelSizePt * 2),
         }),
       ],
     }),
@@ -540,29 +482,37 @@ const labelFor = printedLabel;
 
 // ------------------------------------------------------------- free text
 /**
- * A single bordered cell holding the narrative. `height` comes from the
- * clinician's resize choice, so the printed boxes match the on-screen sheet.
+ * A single bordered cell holding the narrative.
+ *
+ * `height` comes from the clinician's resize choice, so the printed boxes match
+ * the on-screen sheet. Each paragraph is written as one Word paragraph and every
+ * formatted range becomes its own `TextRun`, which is what carries bold,
+ * underline and the larger type size into Word.
  */
-function narrativeBox(text: string, heightPx: number): Table {
-  const paragraphs =
-    text.trim() === ''
-      ? [new Paragraph({ children: [new TextRun({ text: '', size: ENTRY_SIZE_PT * 2 })] })]
-      : text.split(/\r?\n/).map(
-          (line) =>
-            new Paragraph({
-              bidirectional: startsArabic(line),
-              alignment: AlignmentType.LEFT,
-              spacing: { before: 0, after: 0, line: 264 },
-              children: [
+function narrativeBox(rich: RichText, heightPx: number): Table {
+  const paragraphs = richTextParagraphs(rich).map((runs) => {
+    const text = runs.map((run) => run.text).join('');
+    const formatted = runs.filter((run) => run.text !== '');
+    return new Paragraph({
+      bidirectional: startsArabic(text),
+      alignment: AlignmentType.LEFT,
+      spacing: { before: 0, after: 0, line: 264 },
+      children:
+        formatted.length === 0
+          ? [new TextRun({ text: '', size: ENTRY_SIZE_PT * 2 })]
+          : formatted.map(
+              (run) =>
                 new TextRun({
-                  text: line,
+                  text: run.text,
                   font: FONT,
-                  size: ENTRY_SIZE_PT * 2,
-                  rightToLeft: startsArabic(line),
+                  size: Math.round(ENTRY_SIZE_PT * 2 * run.format.scale),
+                  bold: run.format.bold || undefined,
+                  underline: run.format.underline ? { type: UnderlineType.SINGLE } : undefined,
+                  rightToLeft: startsArabic(run.text) || undefined,
                 }),
-              ],
-            }),
-        );
+            ),
+    });
+  });
 
   return new Table({
     width: { size: twips(NARRATIVE_BOXES.report.width), type: WidthType.DXA },

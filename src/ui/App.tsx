@@ -1,12 +1,17 @@
 import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { narrativeRichText, setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
+import type { RichText } from '@/core/richText';
+import { RichTextEditor } from '@/ui/components/RichTextEditor';
 import { buildPanel } from '@/core/panel';
 import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
 import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
 import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
-import { APP_VERSION, useStudio } from '@/ui/hooks/useStudio';
+import { useStudio } from '@/ui/hooks/useStudio';
+import { useAppUpdate } from '@/ui/hooks/useAppUpdate';
+import { useRuntimeVersion } from '@/ui/hooks/useRuntimeVersion';
 import { ArchiveView } from '@/ui/components/ArchiveView';
 import { EditableSheet, type BoxHeights } from '@/ui/components/EditableSheet';
 import { SheetPreview } from '@/ui/components/SheetPreview';
@@ -17,11 +22,6 @@ import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { AppMark } from '@/ui/components/AppMark';
 import { SearchIcon } from '@/ui/components/SearchIcon';
 import { isRtl, t } from '@/ui/i18n';
-import {
-  checkAndroidUpdate,
-  downloadAndInstallAndroidUpdate,
-  type AndroidUpdate,
-} from '@/platform/androidUpdater';
 
 type View = 'archive' | 'editor' | 'settings';
 
@@ -43,48 +43,12 @@ export function App(): JSX.Element {
   useArabicSelection();
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
-  const [availableUpdate, setAvailableUpdate] = useState<AndroidUpdate | null>(null);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [updateProgress, setUpdateProgress] = useState<number | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const [checkingForUpdates, setCheckingForUpdates] = useState(false);
-  const [updateCheckMessage, setUpdateCheckMessage] = useState<string | null>(null);
-
-  const handleCheckForUpdates = useCallback(async () => {
-    if (checkingForUpdates) return;
-    setCheckingForUpdates(true);
-    setUpdateCheckMessage(null);
-    try {
-      const update = await checkAndroidUpdate(APP_VERSION);
-      if (update) {
-        setAvailableUpdate(update);
-      } else {
-        setUpdateCheckMessage(language === 'ar' ? 'التطبيق محدّث إلى أحدث إصدار.' : 'The app is up to date.');
-      }
-    } catch {
-      setUpdateCheckMessage(
-        language === 'ar'
-          ? 'تعذر التحقق من التحديث. تحقق من اتصال الإنترنت وحاول مجدداً.'
-          : 'Could not check for updates. Check your connection and try again.',
-      );
-    } finally {
-      setCheckingForUpdates(false);
-    }
-  }, [checkingForUpdates, language]);
-
-  useEffect(() => {
-    let active = true;
-    void checkAndroidUpdate(APP_VERSION)
-      .then((update) => {
-        if (active) setAvailableUpdate(update);
-      })
-      .catch(() => {
-        // The app remains usable offline; a later launch will check again.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const runtimeVersion = useRuntimeVersion(platform);
+  const update = useAppUpdate({
+    platformKind: platform.kind,
+    currentVersion: runtimeVersion,
+    language,
+  });
 
   const report = state.activeReport;
   const reportId = report?.id;
@@ -132,12 +96,8 @@ export function App(): JSX.Element {
   );
 
   const updateNarrative = useCallback(
-    (patch: { report?: string; conclusion?: string }) => {
-      patchReport((current) => ({
-        ...current,
-        reportText: patch.report ?? current.reportText,
-        conclusion: patch.conclusion ?? current.conclusion,
-      }));
+    (key: NarrativeKey, next: RichText) => {
+      patchReport((current) => setNarrativeRichText(current, key, next));
     },
     [patchReport],
   );
@@ -328,15 +288,14 @@ export function App(): JSX.Element {
             settings={state.settings}
             language={language}
             platformKind={platform.kind}
+            appVersion={runtimeVersion}
             reportCount={state.reports.length}
             busy={state.busy}
             onChange={(patch) => void actions.updateSettings(patch)}
             onCreateBackup={() => void actions.createBackup()}
             onRestoreBackup={() => void actions.restoreBackup()}
             onExportAll={() => void actions.exportAllWord()}
-            onCheckForUpdates={() => void handleCheckForUpdates()}
-            checkingForUpdates={checkingForUpdates}
-            updateCheckMessage={updateCheckMessage}
+            onCheckForUpdates={() => void update.check()}
           />
         ) : null}
 
@@ -363,7 +322,6 @@ export function App(): JSX.Element {
                     report={report}
                     language={language}
                     boxHeights={boxHeights}
-                    narrative={{ report: report.reportText, conclusion: report.conclusion }}
                     clinic={state.settings.clinic}
                     chrome
                     onBoxHeightsChange={updateBoxHeights}
@@ -430,17 +388,18 @@ export function App(): JSX.Element {
                           {t('boxHeight', language)}: {boxHeights.report}px
                         </span>
                       </div>
-                      <textarea
-                        dir="auto"
+                      <RichTextEditor
+                        variant="form"
                         className="textarea"
-                        rows={7}
-                        value={report.reportText}
+                        value={narrativeRichText(report, 'report')}
+                        language={language}
+                        ariaLabel={t('narrative', language)}
                         placeholder={
                           language === 'ar'
                             ? 'وصف النتائج…\nمثال: البطين الأيسر بحجم طبيعي ووظيفة انقباضية طبيعية.'
                             : 'Findings…\ne.g. Normal LV size and systolic function. No RWMA.'
                         }
-                        onChange={(event) => updateNarrative({ report: event.target.value })}
+                        onChange={(next) => updateNarrative('report', next)}
                       />
                     </section>
 
@@ -451,13 +410,14 @@ export function App(): JSX.Element {
                           {t('boxHeight', language)}: {boxHeights.conclusion}px
                         </span>
                       </div>
-                      <textarea
-                        dir="auto"
+                      <RichTextEditor
+                        variant="form"
                         className="textarea"
-                        rows={3}
-                        value={report.conclusion}
+                        value={narrativeRichText(report, 'conclusion')}
+                        language={language}
+                        ariaLabel={t('conclusion', language)}
                         placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
-                        onChange={(event) => updateNarrative({ conclusion: event.target.value })}
+                        onChange={(next) => updateNarrative('conclusion', next)}
                       />
                     </section>
                   </div>
@@ -498,69 +458,44 @@ export function App(): JSX.Element {
         ) : null}
       </main>
 
-      {availableUpdate ? (
+      {update.update ? (
         <div className="update-overlay" role="dialog" aria-modal="true" aria-labelledby="update-title">
           <section className="update-dialog">
             <h2 id="update-title">{language === 'ar' ? 'يتوفر تحديث جديد' : 'Update available'}</h2>
             <p>
               {language === 'ar' ? 'الإصدار الجديد:' : 'New version:'}{' '}
-              <strong>{availableUpdate.version}</strong>
+              <strong>{update.update.version}</strong>
             </p>
             <p>
-              {language === 'ar'
-                ? 'سيُنزّل التطبيق ملف التحديث داخلياً، ثم يعرض Android شاشة التثبيت. وافق هناك لإكمال التحديث.'
-                : 'The APK downloads inside the app. Android then shows its secure installer; confirm there to finish updating.'}
+              {update.update.kind === 'android'
+                ? language === 'ar'
+                  ? 'سيُنزّل التطبيق ملف التحديث داخلياً، ثم يعرض Android شاشة التثبيت. وافق هناك لإكمال التحديث.'
+                  : 'The APK downloads inside the app. Android then shows its secure installer; confirm there to finish updating.'
+                : language === 'ar'
+                  ? 'سيُنزّل التطبيق مثبّت ويندوز ويشغّله، ثم يُغلق نفسه لإكمال التحديث. تبقى جميع التقارير والإعدادات كما هي.'
+                  : 'The app downloads the Windows installer, starts it and then closes itself to finish the update. All reports and settings stay exactly as they are.'}
             </p>
-            {updateError ? <p role="alert">{updateError}</p> : null}
+            {update.error ? <p role="alert">{update.error}</p> : null}
             <div className="update-actions">
               <button
                 type="button"
                 className="button primary"
-                disabled={installingUpdate}
-                onClick={() => {
-                  setInstallingUpdate(true);
-                  setUpdateProgress(0);
-                  setUpdateError(null);
-                  void downloadAndInstallAndroidUpdate(availableUpdate, setUpdateProgress)
-                    .then(() => setAvailableUpdate(null))
-                    .catch((error: unknown) => {
-                      const reason = error instanceof Error ? error.message : String(error);
-                      if (reason.includes('native-installer-unavailable')) {
-                        setUpdateError(
-                          language === 'ar'
-                            ? 'هذا الإصدار يحتاج تثبيت APK مرة واحدة لتفعيل التثبيت الداخلي. بعد ذلك ستتم التنزيلات من داخل التطبيق.'
-                            : 'This installed version needs a one-time APK installation to enable in-app installation. Future updates can then be installed from here.',
-                        );
-                      } else if (reason.includes('install-permission-denied')) {
-                        setUpdateError(
-                          language === 'ar'
-                            ? 'لم يُسمح بالتثبيت. فعّل السماح بالتثبيت لهذا التطبيق من إعدادات Android ثم أعد المحاولة.'
-                            : 'Installation was not allowed. Enable installs for this app in Android settings and try again.',
-                        );
-                      } else {
-                        setUpdateError(
-                          language === 'ar'
-                            ? 'تعذر تنزيل التحديث أو فتح شاشة تثبيته. تحقق من الاتصال وحاول مجدداً.'
-                            : 'Could not download the update or open its installer. Check your connection and try again.',
-                        );
-                      }
-                    })
-                    .finally(() => setInstallingUpdate(false));
-                }}
+                disabled={update.installing}
+                onClick={() => void update.install()}
               >
-                {installingUpdate
+                {update.installing
                   ? language === 'ar'
-                    ? updateProgress === null
+                    ? update.progress === null
                       ? 'جارٍ التنزيل…'
-                      : `جارٍ التنزيل ${updateProgress}٪`
-                    : updateProgress === null
+                      : `جارٍ التنزيل ${update.progress}٪`
+                    : update.progress === null
                       ? 'Downloading…'
-                      : `Downloading ${updateProgress}%`
+                      : `Downloading ${update.progress}%`
                   : language === 'ar'
                     ? 'تنزيل التحديث وتثبيته'
                     : 'Download and install update'}
               </button>
-              <button type="button" className="button" onClick={() => setAvailableUpdate(null)}>
+              <button type="button" className="button" onClick={update.dismiss}>
                 {language === 'ar' ? 'لاحقاً' : 'Later'}
               </button>
             </div>

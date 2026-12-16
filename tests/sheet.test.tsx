@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { EditableSheet } from '@/ui/components/EditableSheet';
+import { setSelectionOffsets } from '@/ui/richTextDom';
+import type { RichText } from '@/core/richText';
+import type { EchoReport } from '@/core/report';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
 import { FOOTER, NARRATIVE_BOXES, RESIZE, TEMPLATE_HEIGHT, TEMPLATE_WIDTH } from '@/core/template/geometry';
 
@@ -27,28 +30,26 @@ interface Harness {
   readonly onNarrativeChange: Spy;
 }
 
+function sampleReport(): EchoReport {
+  return withFilterFindings(createEmptyReport(new Date('2026-03-14T00:00:00Z')), 'adult-general');
+}
+
 function mount(overrides: Partial<React.ComponentProps<typeof EditableSheet>> = {}): Harness {
-  const report = withFilterFindings(createEmptyReport(new Date('2026-03-14T00:00:00Z')), 'adult-general');
+  const report = sampleReport();
   const harness: Harness = {
     onBoxHeightsChange: vi.fn(),
     onPatientChange: vi.fn(),
     onFindingChange: vi.fn(),
     onNarrativeChange: vi.fn(),
   };
-  render(
-    <EditableSheet
-      report={report}
-      language="en"
-      boxHeights={BOXES}
-      narrative={{ report: '', conclusion: '' }}
-      {...harness}
-      {...overrides}
-    />,
-  );
+  render(<EditableSheet report={report} language="en" boxHeights={BOXES} {...harness} {...overrides} />);
   return harness;
 }
 
 const firstArg = <T,>(mock: Spy): T => mock.mock.calls[0]![0] as T;
+const firstArgTuple = <T extends unknown[]>(mock: Spy): T => mock.mock.calls[0] as unknown as T;
+const lastArgTuple = <T extends unknown[]>(mock: Spy): T =>
+  mock.mock.calls[mock.mock.calls.length - 1] as unknown as T;
 const heightOf = (mock: Spy): typeof BOXES => firstArg<typeof BOXES>(mock);
 
 describe('EditableSheet', () => {
@@ -129,13 +130,17 @@ describe('EditableSheet', () => {
   });
 
   it('keeps the report and conclusion text visible while typing', () => {
-    const props = mount({ narrative: { report: 'تقرير', conclusion: 'استنتاج' } });
-    const report = screen.getByLabelText('Report') as HTMLTextAreaElement;
-    expect(report.value).toBe('تقرير');
-    fireEvent.change(report, { target: { value: 'تقرير طبيعي\nلا شذوذ' } });
-    expect(firstArg<{ report: string }>(props.onNarrativeChange).report).toBe('تقرير طبيعي\nلا شذوذ');
-    // The conclusion textbox is never cleared by typing in the report.
-    expect((screen.getByLabelText('Conclusion') as HTMLTextAreaElement).value).toBe('استنتاج');
+    const report = sampleReport();
+    const props = mount({ report: { ...report, reportText: 'تقرير', conclusion: 'استنتاج' } });
+    const editor = screen.getByLabelText('Report');
+    expect(editor.textContent).toBe('تقرير');
+    editor.innerHTML = 'تقرير طبيعي\nلا شذوذ';
+    fireEvent.input(editor);
+    const [key, next] = firstArgTuple<[string, RichText]>(props.onNarrativeChange);
+    expect(key).toBe('report');
+    expect(next.text).toBe('تقرير طبيعي\nلا شذوذ');
+    // The conclusion box is never cleared by typing in the report.
+    expect(screen.getByLabelText('Conclusion').textContent).toBe('استنتاج');
   });
 
   it('paints the page without the values the inputs already show', () => {
@@ -223,10 +228,45 @@ describe('EditableSheet', () => {
     expect(screen.getByLabelText('LVEF')).toBeInTheDocument();
   });
 
+  it('offers rich text for the report and conclusion only', () => {
+    mount();
+    const editors = Array.from(document.querySelectorAll<HTMLElement>('[contenteditable="true"]'));
+    // Exactly the two narrative boxes are rich; every measurement stays a plain
+    // input, so formatting can never reshape the printed table.
+    expect(editors.map((editor) => editor.getAttribute('aria-label'))).toEqual(['Report', 'Conclusion']);
+    expect(screen.getByLabelText('LVEF').tagName).toBe('INPUT');
+    expect(screen.getByLabelText('Patient name').tagName).toBe('INPUT');
+  });
+
+  it('sends the formatted selection of the report box to the model', () => {
+    const props = mount({
+      report: { ...sampleReport(), reportText: 'Normal left ventricle.' },
+    });
+    const editor = screen.getByLabelText('Report');
+    fireEvent.focus(editor);
+    act(() => {
+      setSelectionOffsets(editor, 0, 6);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    fireEvent.keyDown(editor, { key: 'b', ctrlKey: true });
+
+    const [key, next] = lastArgTuple<[string, RichText]>(props.onNarrativeChange);
+    expect(key).toBe('report');
+    expect(next.spans).toEqual([{ start: 0, end: 6, format: { bold: true, underline: false, scale: 1 } }]);
+    // Nothing else in the sheet was touched.
+    expect(props.onFindingChange).not.toHaveBeenCalled();
+    expect(props.onPatientChange).not.toHaveBeenCalled();
+  });
+
   it('routes narrative edits to the report model', () => {
     const props = mount();
-    fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'Normal LV.' } });
-    expect(props.onNarrativeChange).toHaveBeenCalledWith({ report: 'Normal LV.' });
+    const editor = screen.getByLabelText('Report');
+    editor.innerHTML = 'Normal LV.';
+    fireEvent.input(editor);
+    const [key, next] = firstArgTuple<[string, RichText]>(props.onNarrativeChange);
+    expect(key).toBe('report');
+    expect(next.text).toBe('Normal LV.');
+    expect(next.spans).toEqual([]);
   });
 });
 it('renders patient data only in inputs and shows measurement suffixes', () => {

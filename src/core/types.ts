@@ -48,6 +48,4 @@ export interface FilterDefinition {
   readonly descriptionEn: string;
   readonly descriptionAr: string;
   readonly fieldIds: readonly string[];
-  /** Field IDs shown in the quick "Parameter Values" box of the Word report. */
-  readonly summaryFieldIds: readonly string[];
 }

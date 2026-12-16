@@ -1863,3 +1863,140 @@ textarea[dir='auto'] {
   gap: 0.75rem;
   margin-top: 1.25rem;
 }
+
+/* ================================================ rich narrative editor */
+/*
+ * The Report and Conclusion boxes are the only editable rich text on the
+ * sheet. The editor is a `contentEditable` surface so emphasised words keep
+ * the exact type size they will print with; a textarea can only show one size.
+ */
+.rich-text-editor {
+  margin: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: #111111;
+  font-family: var(--font-doc-ar);
+  font-size: var(--cell-font, 16px);
+  line-height: 1.18;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  unicode-bidi: plaintext;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  outline: none;
+  cursor: text;
+}
+
+.rich-text-editor:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(17, 17, 17, 0.24);
+  font-style: italic;
+  pointer-events: none;
+}
+
+.rich-text-editor.is-page {
+  position: absolute;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  z-index: 3;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.rich-text-editor.is-page::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.rich-text-editor.is-page:hover {
+  background: rgba(20, 184, 166, 0.06);
+}
+
+.rich-text-editor.is-page:focus {
+  background: rgba(20, 184, 166, 0.1);
+  box-shadow: inset 0 0 0 2px rgba(13, 148, 136, 0.45);
+}
+
+.rich-text-editor.is-form {
+  min-height: 148px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 13px 14px;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius);
+  background: var(--white);
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.6;
+  unicode-bidi: normal;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.rich-text-editor.is-form:focus {
+  border-color: var(--brand-400);
+  box-shadow: var(--ring);
+}
+
+.rich-text-editor.is-form:empty::before {
+  color: var(--ink-400);
+}
+
+/* Floating formatting toolbar (portal: never clipped, never scaled). */
+.format-toolbar {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--ink-200);
+  border-radius: 11px;
+  background: var(--white);
+  box-shadow: var(--shadow-lg);
+}
+
+.format-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-700);
+  font-family: var(--font-doc);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.format-button:hover {
+  background: var(--ink-50);
+}
+
+.format-button:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 1px;
+}
+
+.format-button.is-active {
+  background: rgba(13, 148, 136, 0.14);
+  color: var(--brand-700);
+}
+
+.format-button.is-clear {
+  font-size: 12px;
+  color: var(--ink-500);
+}

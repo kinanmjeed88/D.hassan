@@ -28,14 +28,17 @@ const scale = Number(args.get('scale') || 1);
 
 const blank = withFilterFindings(createEmptyReport(new Date('2026-03-14T00:00:00Z')), 'adult-general');
 
+// One plausible capture per printed parameter, keyed by the same list the
+// template uses so the review PNG can never drift away from the sheet.
 const sampleValues = {
   lvef: '58',
   lvedd: '50',
-  lvesd: '34',
   ivsd: '9',
-  'la-dimension': '38',
-  'ra-dimension': '40',
+  'la-diameter': '38',
   pasp: '28',
+  tapse: '20',
+  'aortic-annulus': '22',
+  'ascending-aorta': '32',
 };
 
 const filled = {
@@ -56,6 +59,15 @@ const filled = {
     'No regional wall motion abnormality is detected.\n' +
     'Valves are structurally normal with trivial mitral regurgitation.',
   conclusion: 'Normal resting transthoracic echocardiogram.',
+  // Shows the formatting toolbar's output in the review PNG: the measure is
+  // emphasised, the closing note is enlarged.
+  narrativeFormat: {
+    report: [
+      { start: 44, end: 52, format: { bold: true, underline: true, scale: 1 } },
+      { start: 0, end: 13, format: { bold: true, underline: false, scale: 1.3 } },
+    ],
+    conclusion: [{ start: 0, end: 6, format: { bold: false, underline: false, scale: 1.6 } }],
+  },
 };
 
 const SHEETS = [

@@ -4,7 +4,7 @@ import { formatDisplayDate, packReportDocx } from '@/core/docx/buildReportDocx';
 import { createEmptyReport, withFilterFindings } from '@/core/report';
 import type { EchoReport } from '@/core/report';
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
-import { NARRATIVE_BOXES, STAMP_LABEL } from '@/core/template/geometry';
+import { NARRATIVE_BOXES, SIGNATURE_LABEL } from '@/core/template/geometry';
 
 function buildReport(): EchoReport {
   let report = withFilterFindings(createEmptyReport(new Date('2026-03-14T09:00:00Z')), 'adult-general');
@@ -21,11 +21,12 @@ function buildReport(): EchoReport {
       const values: Record<string, string> = {
         lvef: '58',
         lvedd: '50',
-        lvesd: '34',
         ivsd: '9',
         'la-diameter': '38',
-        'ra-dimension': '40',
         pasp: '28',
+        tapse: '20',
+        'aortic-annulus': '22',
+        'ascending-aorta': '32',
       };
       return { ...finding, value: values[finding.fieldId] ?? '' };
     }),
@@ -73,11 +74,20 @@ describe('packReportDocx', () => {
     // Unmeasured cells stay empty: no ruled write-on underline is printed.
     expect(xml).not.toContain('<w:u ');
     // Printed labels match the doctor's sheet, not the catalogue's long names.
-    expect(xml).toContain('LVEF');
-    expect(xml).toContain('LA Dimension');
-    expect(xml).toContain('RA Dimension');
-    expect(xml).toContain('PASP');
-    expect(xml).toContain('IVS');
+    for (const label of [
+      'LVEF',
+      'LVEDD',
+      'IVS',
+      'LA dimension',
+      'PASP',
+      'TAPSE',
+      'Aortic ring',
+      'Ascending aorta',
+    ]) {
+      expect(xml).toContain(label);
+    }
+    expect(xml).not.toContain('LVESD');
+    expect(xml).not.toContain('RA Dimension');
   });
 
   it('preserves Arabic patient data as UTF-8', async () => {
@@ -184,22 +194,95 @@ describe('configurable clinic identity', () => {
   });
 });
 
-describe('signature band', () => {
-  it("prints the doctor's name and an empty stamp frame at the end of the page", async () => {
-    const xml = documentXml(await packReportDocx(buildReport()));
-    expect(xml).toContain(DEFAULT_CLINIC_PROFILE.doctorName);
-    expect(xml).toContain(STAMP_LABEL);
-    // The stamp area is a real cell with a border, so it prints as a frame.
-    expect(xml).toMatch(/<w:tcBorders>.*?<w:top w:val="single"/s);
+describe('formatted narrative', () => {
+  // Every `<w:r>` element of the document, so a run can be checked on its own.
+  function runs(xml: string): string[] {
+    return [...xml.matchAll(/<w:r>(?:(?!<\/w:r>).)*<\/w:r>/gs)].map((match) => match[0]);
+  }
+
+  function formatted(): EchoReport {
+    return {
+      ...buildReport(),
+      reportText: 'Severe mitral regurgitation.',
+      narrativeFormat: {
+        report: [{ start: 0, end: 6, format: { bold: true, underline: true, scale: 1.6 } }],
+        conclusion: [],
+      },
+    };
+  }
+
+  it('applies weight, underline and size to the selected characters only', async () => {
+    const xml = documentXml(await packReportDocx(formatted()));
+    const all = runs(xml);
+    const selected = all.find((run) => run.includes('>Severe<'));
+    const plain = all.find((run) => run.includes('> mitral regurgitation.<'));
+
+    expect(selected).toBeDefined();
+    expect(selected).toContain('<w:b/>');
+    expect(selected).toContain('<w:u w:val="single"/>');
+    // 14pt entry text enlarged by one and a half steps, in half-points.
+    expect(selected).toContain('<w:sz w:val="45"/>');
+
+    expect(plain).toBeDefined();
+    expect(plain).not.toContain('<w:b/>');
+    expect(plain).not.toContain('<w:u ');
+    expect(plain).toContain('<w:sz w:val="28"/>');
   });
 
-  it('prints the configured clinic name rather than the signed template', async () => {
+  it('never formats a box the clinician did not edit', async () => {
+    const xml = documentXml(await packReportDocx(formatted()));
+    const conclusion = runs(xml).find((run) => run.includes('>Normal resting transthoracic'));
+    expect(conclusion).toBeDefined();
+    expect(conclusion).not.toContain('<w:b/>');
+    expect(conclusion).not.toContain('<w:u ');
+  });
+
+  it('prints unformatted narrative exactly as before', async () => {
+    const xml = documentXml(await packReportDocx({ ...buildReport(), narrativeFormat: null }));
+    expect(xml).toContain('Normal LV size and systolic function.');
+    expect(runs(xml).every((run) => !run.includes('<w:u '))).toBe(true);
+  });
+
+  it('keeps long formatted narrative inside the page', async () => {
+    const long = 'Severe calcific aortic stenosis. '.repeat(40);
+    const xml = documentXml(
+      await packReportDocx({
+        ...buildReport(),
+        reportText: long,
+        narrativeFormat: {
+          report: [{ start: 0, end: 31, format: { bold: true, underline: false, scale: 1.6 } }],
+          conclusion: [],
+        },
+      }),
+    );
+    expect(xml).toContain('w:pgSz');
+    expect(xml).toContain('Severe calcific aortic stenosis.');
+  });
+});
+
+describe('signature band', () => {
+  it('prints the word signature at the foot of the page instead of a stamp', async () => {
+    const xml = documentXml(await packReportDocx(buildReport()));
+    expect(xml).toContain(SIGNATURE_LABEL);
+    // The stamp label and its framed box are gone by request: the band is one
+    // rule (a single-cell table) followed by the word itself.
+    expect(xml).not.toContain('الختم');
+    const band = xml.slice(xml.lastIndexOf('<w:tbl>'));
+    expect((band.match(/<w:tc>/g) ?? []).length).toBe(1);
+  });
+
+  it('keeps the doctor name out of the foot of the page', async () => {
     const xml = documentXml(
       await packReportDocx(buildReport(), {
         clinic: { ...DEFAULT_CLINIC_PROFILE, doctorName: 'Dr. Custom Signature' },
       }),
     );
+    // The name is still printed in the identity block at the top, but the
+    // signature band itself only carries the word `signature`.
     expect(xml).toContain('Dr. Custom Signature');
+    const band = xml.slice(xml.lastIndexOf('<w:tbl>'));
+    expect(band).not.toContain('Dr. Custom Signature');
+    expect(band).toContain(SIGNATURE_LABEL);
   });
 
   it('keeps the page A4 when a box is stretched', async () => {
