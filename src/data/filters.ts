@@ -4,8 +4,8 @@ import type { FilterDefinition, ReferenceAlgorithm } from '@/core/types';
  * Filter presets. Each preset is a curated *view* over the shared field
  * catalogue: it decides which parameters the worksheet offers and in which
  * order. The printed `Parameter Values` box is fixed by the doctor's paper and
- * is added by `buildPanel` for every filter, so the eight printed measurements
- * are always fillable.
+ * is filled on the sheet itself, so the eight printed measurements are always
+ * reachable whatever filter a report carries.
  *
  * Adding a filter never changes stored reports — reports persist the filter id
  * plus the captured values, so historic documents keep rendering exactly as

@@ -139,16 +139,6 @@ ipcMain.handle('echo:save-export', async (_event, { fileName, data, mimeType }) 
   return { location: path.dirname(filePath), path: filePath };
 });
 
-// "Print" archives its copy automatically: no save dialog, the file lands in
-// the app's report folder (`Documents/Echo Report Studio`) like every export.
-ipcMain.handle('echo:archive-file', async (_event, { fileName, data }) => {
-  const root = await ensureDir(exportsRoot());
-  const filePath = path.join(root, safeRelativePath(fileName));
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, Buffer.from(data));
-  return { location: path.dirname(filePath), path: filePath };
-});
-
 ipcMain.handle('echo:save-backup', async (_event, { fileName, data }) => {
   const root = await ensureDir(path.join(exportsRoot(), 'Backups'));
   const defaultPath = path.join(root, safeRelativePath(fileName));
@@ -176,23 +166,6 @@ ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
   const filePath = filePaths[0];
   const data = await fs.readFile(filePath);
   return { name: path.basename(filePath), bytes: new Uint8Array(data) };
-});
-
-ipcMain.handle('echo:save-batch', async (_event, { files }) => {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    title: 'Choose destination folder',
-    properties: ['openDirectory', 'createDirectory'],
-  });
-  if (canceled || filePaths.length === 0) return null;
-  const root = filePaths[0];
-  let written = 0;
-  for (const file of files) {
-    const target = path.join(root, safeRelativePath(file.path));
-    await ensureDir(path.dirname(target));
-    await fs.writeFile(target, Buffer.from(file.bytes));
-    written += 1;
-  }
-  return written;
 });
 
 ipcMain.handle('echo:reveal-path', async (_event, { targetPath }) => {
@@ -259,8 +232,6 @@ ipcMain.handle('echo:update-install', async (_event, { installerPath }) => {
 
 function buildFilters(mimeType) {
   switch (mimeType) {
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-      return [{ name: 'Word document', extensions: ['docx'] }];
     case 'image/png':
       return [{ name: 'PNG image', extensions: ['png'] }];
     case 'image/jpeg':

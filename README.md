@@ -13,28 +13,33 @@ An offline-first echocardiography reporting studio shared by an **Android app** 
 | Requirement                                      | Implementation                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Filter-driven worksheet** (المطلوب: نظام فلتر) | Six clinical presets (`adult-general`, `heart-failure`, `valvular`, `pediatric`, `post-op`, `constrained`). A filter selects the parameters, their reference ranges, the severity grading and the summary box of the printed report. Measurements survive filter switching.                                                    |
-| **Word export**                                  | A real `.docx` (OOXML) that reproduces the doctor's template: centred clinic identity, patient grid, `Parameter Values` box, `Report` narrative, `Conclusion`, signature block. Tested by unzipping the produced package.                                                                                                      |
+| **System printing / تصدير الصورة**               | The printer button saves the report automatically and opens the operating system's own print dialog (`window.print()`), where any installed printer can be chosen. Exporting a page image (PNG/JPEG, 1×–4×) also saves the report first — there is no separate save button.                                                    |
 | **Very high-resolution image**                   | The report is laid out once (`computeReportLayout`) and painted to canvas at 1×–4× (96–384 dpi; 3× ≈ 288 dpi A4). PNG (lossless) or JPEG. Same layout object drives the on-screen preview, so preview == export.                                                                                                               |
 | **Store everything + backup**                    | Every report, finding and setting is persisted in IndexedDB. One-click **backup** produces a `.zip` containing `manifest.json` + one JSON file per report under `Patient/Year/Month/`, plus all settings. Restore validates the archive and refuses corrupt or future-format files.                                            |
 | **Patient files, by date, with search**          | The archive files reports into patient folders (diacritic/hamza-insensitive grouping), then by study month with the newest first. Search runs across name, referrer, file number, date, conclusion and notes with AND semantics.                                                                                               |
 | **Built through GitHub**                         | Four workflows: `ci.yml` (verify), `android.yml` (officially signed release APK), `release-android.yml` (versioned signed APK/AAB release), `desktop.yml` (NSIS installer + portable exe). Artefacts are uploaded to every run.                                                                                                |
 | **App updates (both shells)**                    | One GitHub release contract drives Android and Windows. Android downloads the signed APK and Android's own installer confirms it; the Windows build downloads the NSIS installer through the Electron main process, launches it and quits so the upgrade can replace the binary. All reports and settings survive either path. |
 
-Additional: bilingual UI (English / العربية with RTL), live severity grading per measurement, "export every report" batch on desktop, auto-save before export, privacy switch to omit the patient name from file names.
+Additional: bilingual UI (English / العربية with RTL), write directly on the printed page with a draggable formatting bar and learned word suggestions (most-repeated first), privacy switch to omit the patient name from file names, one-click backup/restore.
 
 ### Editing model / نموذج التحرير
 
-| Mode (action bar)                     | What the clinician sees                                                                                                  |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Page image** (default)              | The printed page as an image, nothing else — no form, no options, no tools.                                              |
-| **Fill on page** (الكتابة على الصفحة) | The same page, editable in place: patient grid, measurements and both narrative boxes are typed directly onto the sheet. |
-| **Form only** (النموذج فقط)           | The labelled worksheet (patient, filters, parameters, narrative) beside a live read-only preview of the page.            |
+Editing happens in exactly one way — **"الكتابة على الصفحة" (write on the page)**: the printed
+sheet itself is the editor. The patient grid, measurements and both narrative boxes are typed
+directly onto the page; the classic form workspace is gone. Two floating single-row toolbars
+serve the narrative boxes (formatting + clipboard, learned word suggestions) — both can be
+dragged anywhere on screen, and the suggestions are offered most-repeated word first.
+
+Printing and exporting are the only save triggers the clinician needs: pressing either writes
+the report record automatically (no Save button), and printing opens the system print dialog.
+Neither button is ever greyed out — pressing one before the patient's name and age are written
+explains exactly what is missing.
 
 Every entry on the printed sheet is written **from the right**, matching the Arabic document: the patient grid values, the day-first study date and every measurement in `Parameter Values`. Empty measurement cells print nothing at all — the reference's ruled "write-on" line is gone.
 
 ### Clinic identity (ترويسة التقرير)
 
-The doctor block printed on every page is editable in **Settings → Clinic identity**: the "الدكتور" line, the name, the specialty, the board/degree line and the report title. An optional **logo / icon** (PNG or JPG, up to 1.4 MB) can be added, replaced or removed; it is printed centred above the identity block, fitted to the header band with its aspect ratio preserved. The same profile drives the canvas sheet, the PNG/JPEG export and the Word export, and it is persisted with the settings and included in backups. Leaving a line empty restores the signed wording for that line.
+The doctor block printed on every page is editable in **Settings → Clinic identity**: the "الدكتور" line, the name, the specialty, the board/degree line and the report title. An optional **logo / icon** (PNG or JPG, up to 1.4 MB) can be added, replaced or removed; it is printed centred above the identity block, fitted to the header band with its aspect ratio preserved. The same profile drives the canvas sheet, the PNG/JPEG export and the print layer, and it is persisted with the settings and included in backups. Leaving a line empty restores the signed wording for that line.
 
 The defaults are exactly the signed reference sheet: **الدكتور حسن علي عجيل — اختصاص دقيق بأمراض القلب وقسطرة الشرايين — F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B. — Echocardiography Report**.
 
@@ -53,7 +58,6 @@ src/
     paths.ts          safe cross-platform file names
     clinic.ts         identity block + logo model (defaults, validation, PNG/JPEG size probe)
     settings.ts       clamped settings model (includes the clinic identity)
-    docx/             .docx generator (docx library)
     render/           resolution-independent layout + canvas painter
   data/          clinical catalogue: 30 parameters, 6 filters
   services/      IndexedDB repositories, high-DPI image export, offline logo decoder
@@ -63,11 +67,11 @@ electron/        Windows shell (contextIsolation, no nodeIntegration)
 tests/           227 unit / integration / whole-app tests
 ```
 
-The rule that keeps this maintainable: **`src/core` never imports a platform API.** The UI, the Word writer, the canvas painter and both shells only speak to `core`; binary generation and persistence are injected, which is why the whole flow is testable without Electron, Android or a real canvas.
+The rule that keeps this maintainable: **`src/core` never imports a platform API.** The UI, the canvas painter and both shells only speak to `core`; binary generation and persistence are injected, which is why the whole flow is testable without Electron, Android or a real canvas.
 
 ### Security posture
 
-- Electron: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, preload exposes a fixed 6-method bridge, external navigation and `window.open` blocked, batch writes path-traversal guarded.
+- Electron: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, preload exposes a fixed method bridge, external navigation and `window.open` blocked, file writes path-traversal guarded.
 - Renderer CSP: no remote scripts, no external fonts, no analytics — nothing leaves the device.
 - Android: files are written to app-private `Documents/EchoReportStudio` (no broad storage permission) and handed to the OS share sheet.
 

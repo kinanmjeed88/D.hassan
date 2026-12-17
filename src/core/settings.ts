@@ -3,7 +3,7 @@
 import { clinicProfileToRecord, normaliseClinicProfile, type ClinicProfile } from './clinic';
 
 export type Language = 'en' | 'ar';
-export type ExportFormat = 'docx' | 'png' | 'jpg';
+export type ExportFormat = 'png' | 'jpg';
 
 export interface AppSettings {
   language: Language;
@@ -12,11 +12,6 @@ export interface AppSettings {
   imageFormat: ExportFormat;
   /** Include patient name in exported file names. */
   includePatientNameInFileName: boolean;
-  /** Automatically save a report copy when exporting. */
-  autoSaveOnExport: boolean;
-  /** Remember the last used filter across sessions. */
-  rememberLastFilter: boolean;
-  lastFilterId: string | null;
   /** Doctor / clinic identity printed on every report (editable in Settings). */
   clinic: ClinicProfile;
 }
@@ -29,9 +24,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   imageScale: 3,
   imageFormat: 'png',
   includePatientNameInFileName: true,
-  autoSaveOnExport: true,
-  rememberLastFilter: true,
-  lastFilterId: null,
   clinic: normaliseClinicProfile(null),
 };
 
@@ -59,9 +51,6 @@ export function normaliseSettings(input: unknown): AppSettings {
     imageScale: pickScale(record['imageScale']),
     imageFormat: format === 'jpg' || format === 'png' ? format : DEFAULT_SETTINGS.imageFormat,
     includePatientNameInFileName: boolOr(record['includePatientNameInFileName'], true),
-    autoSaveOnExport: boolOr(record['autoSaveOnExport'], true),
-    rememberLastFilter: boolOr(record['rememberLastFilter'], true),
-    lastFilterId: typeof record['lastFilterId'] === 'string' ? record['lastFilterId'] : null,
     clinic: normaliseClinicProfile(record['clinic']),
   };
 }

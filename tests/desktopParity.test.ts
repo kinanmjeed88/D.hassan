@@ -44,7 +44,6 @@ describe('Windows shell parity with the Android app', () => {
         'saveExport',
         'saveBackup',
         'pickFile',
-        'saveBatch',
         'revealPath',
         'appVersion',
         'checkUpdate',

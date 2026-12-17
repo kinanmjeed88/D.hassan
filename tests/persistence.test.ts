@@ -115,9 +115,9 @@ describe('normaliseSettings', () => {
   });
 
   it('drops unknown keys and coerces booleans strictly', () => {
-    const settings = normaliseSettings({ language: 'ar', evil: true, autoSaveOnExport: 'yes' });
+    const settings = normaliseSettings({ language: 'ar', evil: true, includePatientNameInFileName: 'yes' });
     expect(settings.language).toBe('ar');
-    expect(settings.autoSaveOnExport).toBe(true);
+    expect(settings.includePatientNameInFileName).toBe(true);
     expect(Object.keys(settings)).not.toContain('evil');
   });
 

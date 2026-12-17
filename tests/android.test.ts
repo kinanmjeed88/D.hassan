@@ -10,7 +10,7 @@ vi.mock('@capacitor/filesystem', () => ({
   },
   Directory: { Documents: 'DOCUMENTS' },
 }));
-it.each(['docx', 'png', 'jpg'] as const)('saves %s directly in Documents/echo', async (extension) => {
+it.each(['png', 'jpg'] as const)('saves %s directly in Documents/echo', async (extension) => {
   const report = createEmptyReport();
   report.patient.name = 'أحمد علي';
   const filename = exportFileName(report, extension, undefined, true);

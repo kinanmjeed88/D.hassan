@@ -6,17 +6,10 @@ import { deleteStudioDatabase } from '@/services/database';
 import { setPlatform } from '@/platform';
 import type { PlatformAdapter } from '@/platform/types';
 
-/** Helper: switch the editor to the mode requested by its action-bar radio. */
-async function switchMode(name: 'Form only' | 'Fill on page'): Promise<void> {
-  const radios = await screen.findAllByRole('radio', { name });
-  await userEvent.click(radios[0]!);
-}
-
-/** Helper: type the patient name through the form workspace. */
-async function fillPatientName(name: string): Promise<void> {
-  await switchMode('Form only');
-  const input = await screen.findByLabelText('Patient name', { selector: '#patient-name' });
-  await userEvent.type(input, name);
+/** Helper: type the patient's name and age straight onto the printed sheet. */
+async function fillPatientIdentity(name: string, age: string): Promise<void> {
+  await userEvent.type(screen.getByLabelText('Patient name', { selector: '.sheet-cell' }), name);
+  await userEvent.type(screen.getByLabelText('Age'), age);
 }
 
 /**
@@ -32,10 +25,6 @@ function installPlatform(): { exported: Uint8Array[] } {
       exported.push(bytes);
       return { location: 'Downloads' };
     }),
-    saveToArchive: vi.fn(async (_name: string, bytes: Uint8Array) => {
-      exported.push(bytes);
-      return { location: 'Archive' };
-    }),
     saveBackup: vi.fn(async () => ({ location: 'Downloads' })),
     pickFile: vi.fn(async () => null),
   };
@@ -50,6 +39,7 @@ describe('App', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     setPlatform(null);
     await deleteStudioDatabase();
   });
@@ -65,7 +55,8 @@ describe('App', () => {
     expect(screen.getByRole('searchbox', { name: 'Search' })).toBeInTheDocument();
   });
 
-  it('creates a report, saves it and lists the patient in the archive', async () => {
+  it('creates a report and lists the patient after print saves it', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
 
@@ -73,19 +64,19 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    expect(await screen.findByLabelText('Patient name')).toBeInTheDocument();
+    // The page itself is the only editor — there is no form workspace.
+    expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toBeInTheDocument();
+    expect(document.getElementById('patient-name')).toBeNull();
     expect(document.getElementById('field-lvef')).toBeNull();
 
-    // The form workspace still holds every control it always had.
-    await fillPatientName('Ahmad Ali');
+    await fillPatientIdentity('Ahmad Ali', '54');
 
-    expect(screen.getByRole('radio', { name: /Adult general/i })).toHaveAttribute('aria-checked', 'true');
-    expect(document.getElementById('field-lvef')).toBeInTheDocument();
-
-    // Two copies of the action bar (top + end of page) intentionally exist.
-    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
+    // Printing saves automatically — there is no Save button anywhere.
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
 
     await waitFor(() => expect(screen.getByText('Report saved')).toBeInTheDocument());
+    expect(print).toHaveBeenCalledOnce();
 
     await userEvent.click(screen.getAllByRole('button', { name: /Back/ })[0]!);
     const patientList = await screen.findByRole('complementary', { name: 'Patients' });
@@ -106,54 +97,67 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'تقرير جديد' })).toBeInTheDocument();
   });
 
-  it('protects the export buttons until a patient name is entered', async () => {
+  it('alerts instead of printing until the patient name and age are written', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
+    // The buttons stay pressable — pressing them early explains what is missing.
     const prints = await screen.findAllByRole('button', { name: 'Print' });
     expect(prints).toHaveLength(2);
-    for (const button of prints) expect(button).toBeDisabled();
+    for (const button of prints) expect(button).toBeEnabled();
+    await userEvent.click(prints[0]!);
+    expect(alert).toHaveBeenCalledOnce();
+    expect(print).not.toHaveBeenCalled();
 
-    await fillPatientName('Sara');
-    await waitFor(() =>
-      screen.getAllByRole('button', { name: 'Print' }).forEach((button) => expect(button).toBeEnabled()),
-    );
+    await userEvent.click(screen.getAllByRole('button', { name: /Export image/ })[0]!);
+    expect(alert).toHaveBeenCalledTimes(2);
+    expect(print).not.toHaveBeenCalled();
+
+    // A name alone is not enough — the age counts too.
+    await userEvent.type(screen.getByLabelText('Patient name', { selector: '.sheet-cell' }), 'Sara');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
+    expect(alert).toHaveBeenCalledTimes(3);
+    expect(print).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText('Age'), '33');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
+    expect(alert).toHaveBeenCalledTimes(3);
+    expect(print).toHaveBeenCalledOnce();
   });
 
-  it('keeps save and export on one always-visible row, twice on the page', async () => {
+  it('keeps print and export on one always-visible row, twice on the page', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
-    await screen.findByLabelText('Patient name');
+    await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
 
     const toolbars = screen.getAllByRole('toolbar');
     expect(toolbars).toHaveLength(2);
     for (const toolbar of toolbars) {
       // One line: every action button lives in the same row element.
-      expect(within(toolbar).getByRole('button', { name: 'Save' })).toBeInTheDocument();
       expect(within(toolbar).getByRole('button', { name: 'Print' })).toBeInTheDocument();
       expect(within(toolbar).getAllByRole('button', { name: /Export image/ })).toHaveLength(1);
+      expect(within(toolbar).queryByRole('button', { name: 'Save' })).toBeNull();
     }
   });
 
-  it('opens directly on the editable sheet and offers form editing', async () => {
+  it('opens directly on the editable sheet with its fill-in fields', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    expect(screen.queryByRole('radio', { name: 'Page image' })).toBeNull();
     // No read-only preview inside the editing grid — the page itself is the
     // editor (a hidden painted copy exists only for the printer).
     expect(document.querySelector('.editor-grid [data-testid="sheet-image"]')).toBeNull();
-    for (const radio of await screen.findAllByRole('radio', { name: 'Fill on page' }))
-      expect(radio).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
     expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toBeInTheDocument();
     // Still no side panel: editing happens on the page itself.
@@ -173,18 +177,13 @@ describe('App', () => {
     expect(screen.getByLabelText('Study date')).toHaveValue(date);
     expect(screen.getByLabelText('Referring physician')).toHaveValue('Dr Ali');
     expect(screen.getByLabelText('Age')).toHaveValue('٥٤');
-    // Form mode keeps the classic controls and drops every overlay control.
-    await switchMode('Form only');
-    await waitFor(() => expect(screen.queryAllByRole('separator')).toHaveLength(0));
-    expect(document.getElementById('field-lvef')).toBeInTheDocument();
-    expect(screen.getByLabelText('Patient name', { selector: '#patient-name' })).toHaveValue('أحمد علي');
   });
 
-  it('preserves the complete Arabic patient name after editing another field and changing modes', async () => {
+  it('preserves the complete Arabic patient name after editing another field', async () => {
     render(<App />);
     await screen.findByText('No reports yet');
     await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
-    const name = await screen.findByLabelText('Patient name');
+    const name = await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
     const full = 'حيدر كرار جاسم';
     await userEvent.type(name, 'حيدر كرار ');
     fireEvent.compositionStart(name);
@@ -194,16 +193,19 @@ describe('App', () => {
     await userEvent.click(screen.getByLabelText('Age'));
     expect(name).toHaveValue(full);
     expect(name).toHaveAttribute('autocorrect', 'off');
-    await switchMode('Form only');
-    expect(document.getElementById('patient-name')).toHaveValue(full);
-    await switchMode('Fill on page');
-    expect(screen.getByLabelText('Patient name')).toHaveValue(full);
+    // The same input keeps the name across a view switch and back.
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.click(screen.getByText('Resume report'));
+    expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toHaveValue(full);
   });
-  it('deletes the selected Arabic ending including marks and keeps the change after switching modes', async () => {
+
+  it('deletes the selected Arabic ending including marks', async () => {
     render(<App />);
     await screen.findByText('No reports yet');
     await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
-    const field = (await screen.findByLabelText('Patient name')) as HTMLInputElement;
+    const field = (await screen.findByLabelText('Patient name', {
+      selector: '.sheet-cell',
+    })) as HTMLInputElement;
     fireEvent.change(field, { target: { value: 'حسن عليّ' } });
     field.setSelectionRange(4, 7, 'backward');
     fireEvent(
@@ -212,27 +214,5 @@ describe('App', () => {
     );
     expect(field).toHaveValue('حسن ');
     expect(field.selectionStart).toBe(4);
-    await switchMode('Form only');
-    expect(document.getElementById('patient-name')).toHaveValue('حسن ');
-  });
-  it('shows live severity feedback while typing a measurement', async () => {
-    render(<App />);
-    await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
-    await userEvent.click(
-      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
-    );
-
-    // The worksheet lives in the form workspace; the default view is the page.
-    await switchMode('Form only');
-    // The label element also carries the reference-range text, so the input is
-    // addressed through its stable id.
-    await screen.findByRole('heading', { name: /Right heart/i });
-    const input = document.getElementById('field-pasp')!;
-    expect(input).toBeInTheDocument();
-    await userEvent.type(input, '70');
-
-    // The badge appears both in the worksheet and in the side-by-side preview.
-    await waitFor(() => expect(screen.getAllByText('Severely abnormal').length).toBeGreaterThan(0));
-    expect(input).toHaveAttribute('aria-invalid', 'true');
   });
 });

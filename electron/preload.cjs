@@ -26,25 +26,10 @@ contextBridge.exposeInMainWorld('echoBridge', {
       mimeType: String(mimeType || 'application/octet-stream'),
     }),
 
-  saveToArchive: (fileName, data, mimeType) =>
-    ipcRenderer.invoke('echo:archive-file', {
-      fileName: String(fileName),
-      data: toBytes(data),
-      mimeType: String(mimeType || 'application/octet-stream'),
-    }),
-
   saveBackup: (fileName, data) =>
     ipcRenderer.invoke('echo:save-backup', { fileName: String(fileName), data: toBytes(data) }),
 
   pickFile: (accept) => ipcRenderer.invoke('echo:pick-file', { accept: String(accept || '.zip') }),
-
-  saveBatch: (files) =>
-    ipcRenderer.invoke('echo:save-batch', {
-      files: (Array.isArray(files) ? files : []).map((file) => ({
-        path: String(file.path),
-        bytes: toBytes(file.bytes),
-      })),
-    }),
 
   revealPath: (targetPath) => ipcRenderer.invoke('echo:reveal-path', { targetPath: String(targetPath) }),
 

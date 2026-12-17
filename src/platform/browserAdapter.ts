@@ -75,12 +75,6 @@ export class BrowserAdapter implements PlatformAdapter {
     return { location: 'Downloads' };
   }
 
-  async saveToArchive(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult> {
-    // A plain download is already the browser's automatic "no questions asked"
-    // write: the copy lands in Downloads exactly like every other export.
-    return this.saveExport(fileName, bytes, mimeType);
-  }
-
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
     downloadBytes(bytes, fileName, 'application/zip');
     return { location: 'Downloads' };

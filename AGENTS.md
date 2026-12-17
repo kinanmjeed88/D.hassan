@@ -22,8 +22,8 @@
    builds. Branch on `platform.kind` only to expose a capability that genuinely differs
    (for example in-app updates), never to fork a screen.
 3. **Identical print output.** Anything that changes the printed sheet (canvas preview,
-   PNG/PDF export, Word export) must go through `src/core/template` or `src/core/docx`, so
-   both platforms produce the same page. Never write platform-specific typography.
+   PNG/JPEG export, the print layer) must go through `src/core/template`, so both
+   platforms produce the same page. Never write platform-specific typography.
 4. **One update contract.** `src/core/releases.ts` is the only place that knows about
    GitHub releases. Any change there lands in `src/platform/androidUpdater.ts` **and**
    `src/platform/desktopUpdater.ts` + `electron/main.cjs` in the same commit.

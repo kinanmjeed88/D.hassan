@@ -353,7 +353,6 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         <RichTextEditor
           className="sheet-text"
           style={textStyle(hotspots.boxes.report)}
-          variant="page"
           value={narrativeRichText(report, 'report')}
           language={language}
           titleAnchorRef={reportTitleRef}
@@ -366,7 +365,6 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         <RichTextEditor
           className="sheet-text"
           style={textStyle(hotspots.boxes.conclusion)}
-          variant="page"
           value={narrativeRichText(report, 'conclusion')}
           language={language}
           titleAnchorRef={conclusionTitleRef}

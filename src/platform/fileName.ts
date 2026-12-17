@@ -5,13 +5,13 @@ import type { AppSettings } from '@/core/settings';
 /**
  * Builds the user-facing export file name.
  *
- * `2026-03-14_Ahmad-Ali_EchoReport.docx` — date first so a plain folder listing
+ * `2026-03-14_Ahmad-Ali_EchoReport.png` — date first so a plain folder listing
  * is already chronological; the patient name is included unless the clinician
  * turned it off for privacy.
  */
 export function exportFileName(
   report: EchoReport,
-  extension: 'docx' | 'png' | 'jpg' | 'zip',
+  extension: 'png' | 'jpg' | 'zip',
   settings?: Pick<AppSettings, 'includePatientNameInFileName'>,
   patientFirst = false,
 ): string {

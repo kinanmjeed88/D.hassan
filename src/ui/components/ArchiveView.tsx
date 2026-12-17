@@ -22,7 +22,7 @@ export interface ArchiveViewProps {
  *
  * Two panes: a patient list (folders) and the selected patient's studies grouped
  * by month, newest first. The same tree is what the desktop batch export mirrors
- * on disk (`Patient/Year/Month/report.docx`).
+ * on disk (`Patient/Year/Month/report.json`).
  */
 export function ArchiveView(props: ArchiveViewProps): JSX.Element {
   const { folders, language, selectedPatientKey, onSelectPatient } = props;

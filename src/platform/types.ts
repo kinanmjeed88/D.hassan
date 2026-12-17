@@ -18,27 +18,14 @@ export interface SavedFile {
 export interface PlatformAdapter {
   readonly kind: 'browser' | 'android' | 'desktop';
 
-  /** Saves a generated report (Word/PNG) and reports where it landed. */
+  /** Saves a generated report image and reports where it landed. */
   saveExport(fileName: string, bytes: Uint8Array, mimeType: string, doctorName?: string): Promise<SaveResult>;
-
-  /**
-   * Writes a generated report file into the app's archive folder without
-   * prompting. This is the "Print saves the file automatically" path: no save
-   * dialog, no share sheet — the copy simply lands where every export lands.
-   */
-  saveToArchive(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult>;
 
   /** Opens the document/file picker and returns the picked file (or null). */
   pickFile(accept: string): Promise<SavedFile | null>;
 
   /** Saves a backup archive. */
   saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult>;
-
-  /**
-   * Writes all files under a single folder chosen by the user (desktop/browser).
-   * Returns the number of files written, or `null` when unsupported.
-   */
-  saveBatch?(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
 
   /** Opens a previously saved backup location (desktop only). */
   revealPath?(path: string): Promise<void>;

@@ -97,8 +97,9 @@ export function partialWordBefore(text: string, caret: number): { start: number;
 /**
  * Frequent previously-used words that start with `prefix`.
  *
- * Ranked by usage count (then alphabetically for determinism) and limited to
- * {@link SUGGESTION_LIMIT}. The exact prefix itself is never suggested.
+ * Ranked most-repeated first (usage count), then by most recent use, then
+ * alphabetically for determinism, and limited to {@link SUGGESTION_LIMIT}.
+ * The exact prefix itself is never suggested.
  */
 export function suggestWords(
   entries: Iterable<LexiconEntry>,
@@ -107,12 +108,15 @@ export function suggestWords(
 ): WordSuggestion[] {
   const needle = normaliseWord(prefix);
   if (needle.length < SUGGESTION_MIN_PREFIX) return [];
-  const matches: WordSuggestion[] = [];
+  const matches: LexiconEntry[] = [];
   for (const entry of entries) {
     if (entry.word.length > needle.length && entry.word.startsWith(needle)) {
-      matches.push({ word: entry.word, count: entry.count });
+      matches.push(entry);
     }
   }
-  matches.sort((left, right) => right.count - left.count || (left.word < right.word ? -1 : 1));
-  return matches.slice(0, limit);
+  matches.sort(
+    (left, right) =>
+      right.count - left.count || right.lastUsed - left.lastUsed || (left.word < right.word ? -1 : 1),
+  );
+  return matches.map(({ word, count }) => ({ word, count })).slice(0, limit);
 }

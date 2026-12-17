@@ -3,16 +3,12 @@ import { buildPatientFolders, searchReports, type PatientFolder } from '@/core/a
 import { createBackupArchive, readBackupArchive } from '@/core/backup';
 import { createEmptyReport, parseReport, withFilterFindings, type EchoReport } from '@/core/report';
 import { normaliseSettings, settingsToRecord, type AppSettings } from '@/core/settings';
-import type { ReferenceAlgorithm } from '@/core/types';
-import { packFixedPage } from '@/core/docx/fixedPage';
 import { ReportRepository, SettingsRepository } from '@/services/database';
 import { blobToUint8, renderReportImage } from '@/services/exportImage';
 import { backupFileName, exportFileName } from '@/platform/fileName';
 import type { PlatformAdapter } from '@/platform/types';
 
 export const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
-
-const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export interface StudioReadyState {
   readonly status: 'ready';
@@ -38,20 +34,19 @@ export interface StudioActions {
   openReport(id: string): void;
   closeReport(): void;
   patchReport(updater: (report: EchoReport) => EchoReport): void;
-  saveReport(): Promise<void>;
+  /** Persists the active report. `silent` skips the confirmation toast. */
+  saveReport(options?: { silent?: boolean }): Promise<boolean>;
   deleteReport(id: string): Promise<void>;
   duplicateReport(id: string): void;
   setQuery(query: string): void;
   selectPatient(key: string | null): void;
-  setFilter(filterId: ReferenceAlgorithm): void;
   updateSettings(patch: Partial<AppSettings>): Promise<void>;
-  exportWord(report?: EchoReport): Promise<void>;
+  /** Saves the report automatically, then exports it as a page image. */
   exportImage(report?: EchoReport): Promise<void>;
-  /** Saves the report and its file to the archive, then reports print-readiness. */
+  /** Saves the report automatically, then opens the system print dialog. */
   printReport(report?: EchoReport): Promise<boolean>;
   createBackup(): Promise<void>;
   restoreBackup(): Promise<void>;
-  exportAllWord(): Promise<void>;
   dismissToast(): void;
 }
 
@@ -64,7 +59,6 @@ export interface UseStudioOptions {
   readonly platform: PlatformAdapter;
   readonly reportRepository?: ReportRepository;
   readonly settingsRepository?: SettingsRepository;
-  readonly createDocx?: (report: EchoReport, settings: AppSettings) => Promise<Uint8Array>;
   readonly createImage?: (
     report: EchoReport,
     settings: AppSettings,
@@ -92,12 +86,6 @@ export function useStudio(options: UseStudioOptions): Studio {
   );
   const now = useMemo(() => options.now ?? (() => new Date()), [options.now]);
 
-  const createDocx = useMemo(
-    () =>
-      options.createDocx ??
-      (async (report: EchoReport, settings: AppSettings) => defaultDocx(report, settings)),
-    [options.createDocx],
-  );
   const createImage = useMemo(
     () =>
       options.createImage ??
@@ -167,11 +155,8 @@ export function useStudio(options: UseStudioOptions): Studio {
     // The referring physician stays empty: it is the clinician's decision who
     // referred this patient, never a pre-filled default.
     const base = createEmptyReport(now());
-    const filterId =
-      settings.rememberLastFilter && settings.lastFilterId ? settings.lastFilterId : base.filterId;
-    const seeded = withFilterFindings(base, filterId as ReferenceAlgorithm);
-    setDraft({ report: seeded, dirty: true });
-  }, [now, settings.lastFilterId, settings.rememberLastFilter]);
+    setDraft({ report: withFilterFindings(base, base.filterId), dirty: true });
+  }, [now]);
 
   const openReport = useCallback(
     (id: string) => {
@@ -210,20 +195,25 @@ export function useStudio(options: UseStudioOptions): Studio {
     [reportRepository],
   );
 
-  const saveReport = useCallback(async () => {
-    if (!activeReport) return;
-    setBusy(true);
-    try {
-      const saved = await persist(activeReport);
-      // A save only acknowledges the exact immutable draft it started with.
-      setDraft((current) => (current.report === activeReport ? { report: saved, dirty: false } : current));
-      notify('success', 'saved');
-    } catch (error) {
-      notify('error', `save-failed: ${message(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }, [activeReport, notify, persist]);
+  const saveReport = useCallback(
+    async (options?: { silent?: boolean }): Promise<boolean> => {
+      if (!activeReport) return false;
+      setBusy(true);
+      try {
+        const saved = await persist(activeReport);
+        // A save only acknowledges the exact immutable draft it started with.
+        setDraft((current) => (current.report === activeReport ? { report: saved, dirty: false } : current));
+        if (!options?.silent) notify('success', 'saved');
+        return true;
+      } catch (error) {
+        notify('error', `save-failed: ${message(error)}`);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeReport, notify, persist],
+  );
 
   const deleteReport = useCallback(
     async (id: string) => {
@@ -255,13 +245,6 @@ export function useStudio(options: UseStudioOptions): Studio {
     [now, reports],
   );
 
-  const setFilter = useCallback(
-    (filterId: ReferenceAlgorithm) => {
-      patchReport((current) => withFilterFindings(current, filterId));
-    },
-    [patchReport],
-  );
-
   const updateSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
       const next = normaliseSettings({ ...settings, ...patch });
@@ -279,41 +262,19 @@ export function useStudio(options: UseStudioOptions): Studio {
   );
 
   // -------------------------------------------------------------------- exports
+  /**
+   * Persists unsaved changes before anything leaves the app. Exporting and
+   * printing are the only "save" the clinician ever needs to think about:
+   * pressing either writes the report record automatically.
+   */
   const ensureSaved = useCallback(
     async (report: EchoReport): Promise<EchoReport> => {
-      if (activeReport === report && dirty) {
-        return persist(report);
-      }
-      return report;
+      if (activeReport !== report || !dirty) return report;
+      const saved = await persist(report);
+      setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
+      return saved;
     },
     [activeReport, dirty, persist],
-  );
-
-  const exportWord = useCallback(
-    async (target?: EchoReport) => {
-      const report = target ?? activeReport;
-      if (!report) return;
-      setBusy(true);
-      try {
-        const saved = await ensureSaved(report);
-        const bytes = await createDocx(saved, settings);
-        const fileName = exportFileName(
-          saved,
-          'docx',
-          platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
-          platform.kind === 'android',
-        );
-        const result = await platform.saveExport(fileName, bytes, DOCX_MIME_TYPE, settings.clinic.doctorName);
-        if (settings.autoSaveOnExport && saved !== report)
-          setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
-        notify('success', `exportSuccess ${result.location}/${fileName}`);
-      } catch (error) {
-        notify('error', `exportFailed: ${message(error)}`);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [activeReport, createDocx, ensureSaved, notify, platform, settings],
   );
 
   const exportImage = useCallback(
@@ -347,12 +308,9 @@ export function useStudio(options: UseStudioOptions): Studio {
   );
 
   /**
-   * "Print": everything is archived automatically, then the page is ready to print.
-   *
-   * The report record is saved into the archive and the generated file is
-   * written to the platform's archive folder without any dialog — exactly the
-   * "press print, the file is saved automatically" contract. Resolves `true`
-   * when the caller may open the print dialog.
+   * "Print": the report is saved automatically, then the system print dialog
+   * takes over — the browser (or Electron window) offers every installed
+   * printer. Resolves `true` when the dialog was opened.
    */
   const printReport = useCallback(
     async (target?: EchoReport): Promise<boolean> => {
@@ -360,55 +318,20 @@ export function useStudio(options: UseStudioOptions): Studio {
       if (!report) return false;
       setBusy(true);
       try {
-        const saved = await ensureSaved(report);
-        const bytes = await createDocx(saved, settings);
-        const fileName = exportFileName(
-          saved,
-          'docx',
-          platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
-          platform.kind === 'android',
-        );
-        const result = await platform.saveToArchive(fileName, bytes, DOCX_MIME_TYPE);
-        // Printing always archives: the draft is clean whether or not the
-        // clinician configured auto-save for the explicit export flow.
-        if (saved !== report)
-          setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
-        notify('success', `printArchived ${result.location}/${fileName}`);
-        return true;
+        await ensureSaved(report);
+        notify('success', 'saved');
       } catch (error) {
         notify('error', `exportFailed: ${message(error)}`);
         return false;
       } finally {
         setBusy(false);
       }
+      // window.print blocks until the dialog closes; the record is already saved.
+      window.print?.();
+      return true;
     },
-    [activeReport, createDocx, ensureSaved, notify, platform, settings],
+    [activeReport, ensureSaved, notify],
   );
-
-  const exportAllWord = useCallback(async () => {
-    if (!platform.saveBatch) {
-      notify('error', 'exportFailed: batch unsupported on this platform');
-      return;
-    }
-    setBusy(true);
-    try {
-      const files: { path: string; bytes: Uint8Array }[] = [];
-      for (const report of reports) {
-        const bytes = await createDocx(report, settings);
-        files.push({ path: exportFileName(report, 'docx', settings), bytes });
-      }
-      const written = await platform.saveBatch(files);
-      if (written === null) {
-        notify('info', 'cancelled');
-      } else {
-        notify('success', `exportSuccess (${written} files)`);
-      }
-    } catch (error) {
-      notify('error', `exportFailed: ${message(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }, [createDocx, notify, platform, reports, settings]);
 
   // --------------------------------------------------------------------- backup
   const createBackup = useCallback(async () => {
@@ -478,14 +401,11 @@ export function useStudio(options: UseStudioOptions): Studio {
       duplicateReport,
       setQuery,
       selectPatient: setSelectedPatientKey,
-      setFilter,
       updateSettings,
-      exportWord,
       exportImage,
       printReport,
       createBackup,
       restoreBackup,
-      exportAllWord,
       dismissToast: () => setToast(null),
     },
   };
@@ -493,17 +413,6 @@ export function useStudio(options: UseStudioOptions): Studio {
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Default Word generator used by the app; injected in tests. */
-async function defaultDocx(report: EchoReport, settings: AppSettings): Promise<Uint8Array> {
-  const image = await renderReportImage(report, {
-    format: 'png',
-    scale: 2,
-    boxHeights: report.boxHeights ?? undefined,
-    clinic: settings.clinic,
-  });
-  return packFixedPage(await blobToUint8(image.blob), settings.clinic);
 }
 
 /** Default bitmap generator used by the app; injected in tests. */

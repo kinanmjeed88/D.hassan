@@ -26,7 +26,6 @@ function renderEditor(value: RichText) {
       language="en"
       placeholder="Report findings"
       ariaLabel="Report"
-      variant="form"
       onChange={onChange}
     />,
   );
@@ -141,7 +140,6 @@ describe('rich text editor', () => {
         language="en"
         placeholder="Report findings"
         ariaLabel="Report"
-        variant="form"
         onChange={vi.fn()}
       />,
     );
@@ -190,7 +188,6 @@ describe('rich text editor', () => {
         language="en"
         placeholder="Report findings"
         ariaLabel="Report"
-        variant="form"
         wordAssist={{ suggest, record }}
         onChange={vi.fn()}
       />,

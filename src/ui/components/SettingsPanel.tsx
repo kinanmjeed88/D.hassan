@@ -25,7 +25,6 @@ export interface SettingsPanelProps {
   readonly onChange: (patch: Partial<AppSettings>) => void;
   readonly onCreateBackup: () => void;
   readonly onRestoreBackup: () => void;
-  readonly onExportAll: () => void;
   readonly onCheckForUpdates?: () => void;
 }
 
@@ -177,22 +176,6 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
             {language === 'ar' ? 'إظهار اسم المريض في اسم الملف' : 'Include patient name in file name'}
           </span>
         </label>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={settings.autoSaveOnExport}
-            onChange={(event) => props.onChange({ autoSaveOnExport: event.target.checked })}
-          />
-          <span>{language === 'ar' ? 'حفظ تلقائي عند التصدير' : 'Auto-save before export'}</span>
-        </label>
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={settings.rememberLastFilter}
-            onChange={(event) => props.onChange({ rememberLastFilter: event.target.checked })}
-          />
-          <span>{language === 'ar' ? 'تذكّر آخر فلتر' : 'Remember last filter'}</span>
-        </label>
         <p className="hint">{t('settingsHint', language)}</p>
       </section>
 
@@ -215,24 +198,7 @@ export function SettingsPanel(props: SettingsPanelProps): JSX.Element {
           <button type="button" className="button" onClick={props.onRestoreBackup} disabled={props.busy}>
             {t('restoreBackup', language)}
           </button>
-          {platformKind === 'desktop' || platformKind === 'browser' ? (
-            <button
-              type="button"
-              className="button"
-              onClick={props.onExportAll}
-              disabled={props.busy || props.reportCount === 0}
-            >
-              {t('exportBatch', language)}
-            </button>
-          ) : null}
         </div>
-        {platformKind === 'desktop' ? (
-          <p className="hint">
-            {language === 'ar'
-              ? 'تُحفظ الملفات في مستنداتك/استوديو تقارير الإيكو.'
-              : 'Files are written under Documents/Echo Report Studio.'}
-          </p>
-        ) : null}
       </section>
     </div>
   );

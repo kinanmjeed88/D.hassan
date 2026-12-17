@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createEmptyReport,
   findingValue,
+  isPatientReady,
   newReportId,
   parseReport,
   todayIsoDate,
@@ -109,35 +110,22 @@ describe('validateReport', () => {
 });
 
 describe('editor presentation', () => {
-  it('defaults a new report to the editable sheet', () => {
+  it('starts a new report with default box heights', () => {
     const report = createEmptyReport();
-    expect(report.mode).toBe('sheet');
     expect(report.boxHeights).toBeNull();
   });
 
-  it('round-trips the chosen mode and box heights', () => {
+  it('round-trips the box heights and drops stale keys like the old mode', () => {
     const original = {
       ...createEmptyReport(),
-      mode: 'form' as const,
       boxHeights: { report: 700, conclusion: 260 },
     };
-    const parsed = parseReport(JSON.parse(JSON.stringify(original)));
+    const legacy = JSON.parse(JSON.stringify(original)) as Record<string, unknown>;
+    legacy['mode'] = 'form';
+    const parsed = parseReport(legacy);
     expect(parsed).not.toBeNull();
-    expect(parsed!.mode).toBe('form');
     expect(parsed!.boxHeights).toEqual({ report: 700, conclusion: 260 });
-  });
-
-  it('keeps the page-editing choice', () => {
-    const parsed = parseReport({ ...createEmptyReport(), mode: 'sheet' });
-    expect(parsed!.mode).toBe('sheet');
-  });
-
-  it('opens legacy and unknown modes on the editable sheet', () => {
-    expect(parseReport({ ...createEmptyReport(), mode: 'preview' })!.mode).toBe('sheet');
-    expect(parseReport({ ...createEmptyReport(), mode: 'weird' })!.mode).toBe('sheet');
-    const legacy = { ...createEmptyReport() } as Record<string, unknown>;
-    delete legacy['mode'];
-    expect(parseReport(legacy)!.mode).toBe('sheet');
+    expect(Object.prototype.hasOwnProperty.call(parsed!, 'mode')).toBe(false);
   });
 
   it('ignores partial box heights', () => {
@@ -146,6 +134,26 @@ describe('editor presentation', () => {
     expect(
       parseReport({ ...createEmptyReport(), boxHeights: { report: 10, conclusion: 10 } })!.boxHeights,
     ).toBeNull();
+  });
+});
+
+describe('isPatientReady', () => {
+  const patient = (name: string, age: string) => ({ ...createEmptyReport().patient, name, age });
+
+  it('requires the patient name', () => {
+    expect(isPatientReady(patient('Ahmad Ali', '55'))).toBe(true);
+    expect(isPatientReady(patient('A', '55'))).toBe(false);
+    expect(isPatientReady(patient('   ', '55'))).toBe(false);
+    expect(isPatientReady(patient('', '55'))).toBe(false);
+  });
+
+  it('requires a plausible age', () => {
+    expect(isPatientReady(patient('Ahmad Ali', ''))).toBe(false);
+    expect(isPatientReady(patient('Ahmad Ali', 'abc'))).toBe(false);
+    expect(isPatientReady(patient('Ahmad Ali', '131'))).toBe(false);
+    expect(isPatientReady(patient('Ahmad Ali', '-1'))).toBe(false);
+    expect(isPatientReady(patient('Ahmad Ali', '0'))).toBe(true);
+    expect(isPatientReady(patient('Ahmad Ali', '130'))).toBe(true);
   });
 });
 

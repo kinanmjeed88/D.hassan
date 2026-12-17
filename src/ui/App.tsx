@@ -1,14 +1,11 @@
 import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { narrativeRichText, setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
 import type { RichText } from '@/core/richText';
 import { useLexicon } from '@/ui/hooks/useLexicon';
-import { RichTextEditor } from '@/ui/components/RichTextEditor';
-import { buildPanel } from '@/core/panel';
-import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
+import { isPatientReady, type PatientInfo } from '@/core/report';
 import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
-import type { ReferenceAlgorithm } from '@/core/types';
 import { getPlatform } from '@/platform';
 import { useStudio } from '@/ui/hooks/useStudio';
 import { useAppUpdate } from '@/ui/hooks/useAppUpdate';
@@ -16,20 +13,12 @@ import { useRuntimeVersion } from '@/ui/hooks/useRuntimeVersion';
 import { ArchiveView } from '@/ui/components/ArchiveView';
 import { EditableSheet, type BoxHeights } from '@/ui/components/EditableSheet';
 import { SheetPreview } from '@/ui/components/SheetPreview';
-import { FilterPicker } from '@/ui/components/FilterPicker';
-import { ParameterGrid } from '@/ui/components/ParameterGrid';
-import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { AppMark } from '@/ui/components/AppMark';
 import { SearchIcon } from '@/ui/components/SearchIcon';
 import { isRtl, t } from '@/ui/i18n';
 
 type View = 'archive' | 'editor' | 'settings';
-
-/** Nav label for each presentation mode of the editor. */
-function modeLabel(mode: EditorMode, language: 'en' | 'ar'): string {
-  return t(mode === 'sheet' ? 'modeSheet' : 'modeForm', language);
-}
 
 const DEFAULT_BOX_HEIGHTS: BoxHeights = {
   report: NARRATIVE_BOXES.report.height,
@@ -44,8 +33,6 @@ export function App(): JSX.Element {
   useArabicSelection();
   // One shared, learned vocabulary for both narrative editors.
   const wordAssist = useLexicon();
-  const reportTitleRef = useRef<HTMLDivElement | null>(null);
-  const conclusionTitleRef = useRef<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
   const runtimeVersion = useRuntimeVersion(platform);
@@ -57,7 +44,6 @@ export function App(): JSX.Element {
 
   const report = state.activeReport;
   const reportId = report?.id;
-  const mode: EditorMode = report?.mode ?? 'sheet';
   const boxHeights: BoxHeights = report
     ? fitNarratives(report, report.boxHeights ?? DEFAULT_BOX_HEIGHTS)
     : DEFAULT_BOX_HEIGHTS;
@@ -78,17 +64,6 @@ export function App(): JSX.Element {
     const timer = setTimeout(dismissToast, 6500);
     return () => clearTimeout(timer);
   }, [dismissToast, toastId]);
-
-  const panel = useMemo(() => {
-    if (!report) return [];
-    const values = new Map(
-      report.findings.map((finding) => [finding.fieldId, { value: finding.value, note: finding.note }]),
-    );
-    return buildPanel(report.filterId, values);
-  }, [report]);
-
-  const patientErrors = report ? validatePatient(report.patient) : {};
-  const blockers = !report || hasErrors(validatePatient(report.patient));
 
   // ------------------------------------------------------------- callbacks
   const patchReport = actions.patchReport;
@@ -120,29 +95,9 @@ export function App(): JSX.Element {
     [patchReport],
   );
 
-  const updateFindingNote = useCallback(
-    (fieldId: string, note: string) => {
-      patchReport((current) => {
-        const exists = current.findings.some((finding) => finding.fieldId === fieldId);
-        const findings = exists
-          ? current.findings.map((finding) => (finding.fieldId === fieldId ? { ...finding, note } : finding))
-          : [...current.findings, { fieldId, value: '', note }];
-        return { ...current, findings };
-      });
-    },
-    [patchReport],
-  );
-
   const updateBoxHeights = useCallback(
     (next: BoxHeights) => {
       patchReport((current) => ({ ...current, boxHeights: next }));
-    },
-    [patchReport],
-  );
-
-  const setMode = useCallback(
-    (next: EditorMode) => {
-      patchReport((current) => ({ ...current, mode: next }));
     },
     [patchReport],
   );
@@ -174,34 +129,29 @@ export function App(): JSX.Element {
   }, [actions, language, state.dirty]);
 
   /**
-   * Print: the report and its file are archived automatically first
-   * ("press print → the file is saved"), then the A4 page goes to the
-   * system print dialog.
+   * Identity gate: printing and exporting need the patient's name and age on
+   * the page first. The buttons stay pressable — pressing them too early says
+   * exactly what is missing and stops.
    */
-  const handlePrint = useCallback(async () => {
-    const ready = await actions.printReport();
-    if (!ready) return;
-    try {
-      window.print?.();
-    } catch {
-      // A shell without a print dialog still keeps its archived copy.
-    }
-  }, [actions]);
+  const ensurePatientReady = useCallback((): boolean => {
+    if (report && isPatientReady(report.patient)) return true;
+    window.alert(
+      language === 'ar' ? 'الرجاء كتابة اسم المريض والعمر أولاً.' : 'Enter the patient name and age first.',
+    );
+    return false;
+  }, [language, report]);
 
-  const handleFilterChange = useCallback(
-    (filterId: ReferenceAlgorithm) => {
-      actions.setFilter(filterId);
-      if (state.settings.rememberLastFilter) void actions.updateSettings({ lastFilterId: filterId });
-    },
-    [actions, state.settings.rememberLastFilter],
-  );
+  const handleExportImage = useCallback(() => {
+    if (!ensurePatientReady()) return;
+    // Exporting saves the report automatically — there is no separate save step.
+    void actions.exportImage();
+  }, [actions, ensurePatientReady]);
 
-  const filled = report ? report.findings.filter((finding) => finding.value.trim() !== '').length : 0;
-  const detailsFilled = report
-    ? [report.patient.name, report.patient.age, report.patient.studyDate, report.patient.referredBy].filter(
-        (value) => value.trim() !== '',
-      ).length
-    : 0;
+  const handlePrint = useCallback(() => {
+    if (!ensurePatientReady()) return;
+    // printReport saves the record, then opens the system print dialog.
+    void actions.printReport();
+  }, [actions, ensurePatientReady]);
 
   return (
     <div className="app">
@@ -314,7 +264,6 @@ export function App(): JSX.Element {
             onChange={(patch) => void actions.updateSettings(patch)}
             onCreateBackup={() => void actions.createBackup()}
             onRestoreBackup={() => void actions.restoreBackup()}
-            onExportAll={() => void actions.exportAllWord()}
             onCheckForUpdates={() => void update.check()}
           />
         ) : null}
@@ -323,158 +272,46 @@ export function App(): JSX.Element {
           <div className="editor">
             <ActionBar
               language={language}
-              mode={mode}
               dirty={state.dirty}
               busy={state.busy}
-              blockers={blockers}
               imageScale={state.settings.imageScale}
               onBack={handleBack}
-              onMode={setMode}
-              onSave={() => void actions.saveReport()}
-              onExportImage={() => void actions.exportImage()}
-              onPrint={() => void handlePrint()}
+              onExportImage={handleExportImage}
+              onPrint={handlePrint}
             />
 
-            <div className={`editor-grid mode-${mode}`}>
-              {mode === 'sheet' ? (
-                <div className="editor-page">
-                  <EditableSheet
-                    report={report}
-                    language={language}
-                    boxHeights={boxHeights}
-                    clinic={state.settings.clinic}
-                    chrome
-                    onBoxHeightsChange={updateBoxHeights}
-                    onPatientChange={updatePatient}
-                    onFindingChange={updateFindingValue}
-                    onNarrativeChange={updateNarrative}
-                    wordAssist={wordAssist}
-                  />
-                </div>
-              ) : null}
-
-              {mode === 'form' ? (
-                <>
-                  <div className="editor-form">
-                    <section className="card">
-                      <h2 className="card-title">{t('patient', language)}</h2>
-                      <PatientForm
-                        patient={report.patient}
-                        language={language}
-                        errors={patientErrors}
-                        onChange={updatePatient}
-                      />
-                    </section>
-
-                    <section className="card">
-                      <h2 className="card-title">{t('filters', language)}</h2>
-                      <FilterPicker
-                        value={report.filterId}
-                        language={language}
-                        onChange={handleFilterChange}
-                      />
-                    </section>
-
-                    <section className="card">
-                      <div className="card-title-row">
-                        <h2 className="card-title">{t('parameters', language)}</h2>
-                        <span className="muted">
-                          {filled}/{report.findings.length} {language === 'ar' ? 'مكتمل' : 'filled'}
-                          {' · '}
-                          {detailsFilled}/4 {language === 'ar' ? 'بيانات' : 'details'}
-                        </span>
-                      </div>
-                      <ParameterGrid
-                        report={{
-                          ...report,
-                          findings: panel.flatMap((section) =>
-                            section.rows.map((row) => ({
-                              fieldId: row.field.id,
-                              value: row.value,
-                              note: row.note,
-                            })),
-                          ),
-                        }}
-                        fields={panel.flatMap((section) => section.rows.map((row) => row.field))}
-                        language={language}
-                        onChange={updateFindingValue}
-                        onNoteChange={updateFindingNote}
-                      />
-                    </section>
-
-                    <section className="card">
-                      <div className="card-title-row" ref={reportTitleRef}>
-                        <h2 className="card-title">{t('narrative', language)}</h2>
-                        <span className="muted">
-                          {t('boxHeight', language)}: {boxHeights.report}px
-                        </span>
-                      </div>
-                      <RichTextEditor
-                        variant="form"
-                        className="textarea"
-                        value={narrativeRichText(report, 'report')}
-                        language={language}
-                        titleAnchorRef={reportTitleRef}
-                        wordAssist={wordAssist}
-                        ariaLabel={t('narrative', language)}
-                        placeholder={
-                          language === 'ar'
-                            ? 'وصف النتائج…\nمثال: البطين الأيسر بحجم طبيعي ووظيفة انقباضية طبيعية.'
-                            : 'Findings…\ne.g. Normal LV size and systolic function. No RWMA.'
-                        }
-                        onChange={(next) => updateNarrative('report', next)}
-                      />
-                    </section>
-
-                    <section className="card">
-                      <div className="card-title-row" ref={conclusionTitleRef}>
-                        <h2 className="card-title">{t('conclusion', language)}</h2>
-                        <span className="muted">
-                          {t('boxHeight', language)}: {boxHeights.conclusion}px
-                        </span>
-                      </div>
-                      <RichTextEditor
-                        variant="form"
-                        className="textarea"
-                        value={narrativeRichText(report, 'conclusion')}
-                        language={language}
-                        titleAnchorRef={conclusionTitleRef}
-                        wordAssist={wordAssist}
-                        ariaLabel={t('conclusion', language)}
-                        placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
-                        onChange={(next) => updateNarrative('conclusion', next)}
-                      />
-                    </section>
-                  </div>
-
-                  <aside className="editor-preview">
-                    <div className="preview-page">
-                      <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
-                    </div>
-                  </aside>
-                </>
-              ) : null}
+            <div className="editor-grid">
+              <div className="editor-page">
+                <EditableSheet
+                  report={report}
+                  language={language}
+                  boxHeights={boxHeights}
+                  clinic={state.settings.clinic}
+                  chrome
+                  onBoxHeightsChange={updateBoxHeights}
+                  onPatientChange={updatePatient}
+                  onFindingChange={updateFindingValue}
+                  onNarrativeChange={updateNarrative}
+                  wordAssist={wordAssist}
+                />
+              </div>
             </div>
 
             {/* Repeated at the end so the same buttons are reachable after scrolling. */}
             <ActionBar
               language={language}
-              mode={mode}
               dirty={state.dirty}
               busy={state.busy}
-              blockers={blockers}
               imageScale={state.settings.imageScale}
               onBack={handleBack}
-              onMode={setMode}
-              onSave={() => void actions.saveReport()}
-              onExportImage={() => void actions.exportImage()}
-              onPrint={() => void handlePrint()}
+              onExportImage={handleExportImage}
+              onPrint={handlePrint}
             />
 
             {/*
               Print layer: the fully painted A4 page, hidden on screen and the
               only thing `window.print()` sends to the printer — identical to
-              the exported sheet in every mode.
+              the exported sheet.
             */}
             <div className="print-sheet" aria-hidden="true">
               <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
@@ -548,27 +385,22 @@ export function App(): JSX.Element {
 
 interface ActionBarProps {
   readonly language: 'en' | 'ar';
-  readonly mode: EditorMode;
   readonly dirty: boolean;
   readonly busy: boolean;
-  readonly blockers: boolean;
   readonly imageScale: number;
   readonly onBack: () => void;
-  readonly onMode: (mode: EditorMode) => void;
-  readonly onSave: () => void;
   readonly onExportImage: () => void;
   readonly onPrint: () => void;
 }
 
 /**
- * The single row of actions.
- *
- * It is sticky (CSS `.action-bar`) so save, download and print stay on screen
- * while the clinician scrolls, and it is rendered again at the end of the page
- * so the same buttons are reachable without scrolling back up.
+ * The single row of actions: back, save-state chip, then the two icon buttons —
+ * export image and print. There is no save button: saving happens automatically
+ * the moment either button is pressed. Both stay pressable at all times; if the
+ * patient name and age are missing the press says so instead of exporting.
  */
 function ActionBar(props: ActionBarProps): JSX.Element {
-  const { language, mode, dirty, busy, blockers, imageScale } = props;
+  const { language, dirty, busy, imageScale } = props;
   return (
     <div className="action-bar" role="toolbar" aria-label={language === 'ar' ? 'إجراءات' : 'Actions'}>
       <button type="button" className="button ghost small" onClick={props.onBack}>
@@ -578,32 +410,14 @@ function ActionBar(props: ActionBarProps): JSX.Element {
         {dirty ? t('unsaved', language) : t('saved', language)}
       </span>
 
-      <div className="segmented small" role="radiogroup" aria-label={t('fillMode', language)}>
-        {EDITOR_MODES.map((option) => (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={mode === option}
-            className={mode === option ? 'is-selected' : ''}
-            onClick={() => props.onMode(option)}
-          >
-            {modeLabel(option, language)}
-          </button>
-        ))}
-      </div>
-
       <div className="spacer" />
 
-      <button type="button" className="button small" onClick={props.onSave} disabled={busy || blockers}>
-        {busy ? t('saving', language) : t('save', language)}
-      </button>
       {/* Download-arrow icon only: same export, no label. */}
       <button
         type="button"
         className="button small icon-button export-image-button"
         onClick={props.onExportImage}
-        disabled={busy || blockers}
+        disabled={busy}
         aria-label={`${t('exportImage', language)} · ${imageScale}×`}
         title={`${t('exportImage', language)} · ${imageScale}×`}
       >
@@ -612,15 +426,23 @@ function ActionBar(props: ActionBarProps): JSX.Element {
           <path strokeLinecap="round" d="M5 17.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1.5" />
         </svg>
       </button>
-      {/* Print: same primary slot the export used to own. */}
+      {/* Printer icon: opens the system print dialog (every installed printer). */}
       <button
         type="button"
-        className="button primary small"
-        title={t('printHint', language)}
+        className="button primary small icon-button"
         onClick={props.onPrint}
-        disabled={busy || blockers}
+        disabled={busy}
+        aria-label={t('print', language)}
+        title={t('printHint', language)}
       >
-        {t('print', language)}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <path strokeLinejoin="round" d="M7 9V4h10v5" />
+          <path
+            strokeLinejoin="round"
+            d="M7 18H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"
+          />
+          <path strokeLinejoin="round" d="M7 14h10v6H7z" />
+        </svg>
       </button>
     </div>
   );
@@ -640,7 +462,6 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
     cancelled: { en: 'Cancelled', ar: 'تم الإلغاء' },
     exportSuccess: { en: 'Exported to', ar: 'تم التصدير إلى' },
     exportFailed: { en: 'Export failed', ar: 'فشل التصدير' },
-    printArchived: { en: 'File saved to', ar: 'تم حفظ الملف في' },
     backupSuccess: { en: 'Backup created at', ar: 'تم إنشاء النسخة في' },
     backupFailed: { en: 'Backup failed', ar: 'فشل النسخ الاحتياطي' },
     restoreSuccess: { en: 'Reports restored', ar: 'تمت الاستعادة' },

@@ -11,7 +11,7 @@ import {
   type LexiconEntry,
 } from '@/core/lexicon';
 
-const entry = (word: string, count: number): LexiconEntry => ({ word, count, lastUsed: 1 });
+const entry = (word: string, count: number, lastUsed = 1): LexiconEntry => ({ word, count, lastUsed });
 
 describe('lexicon', () => {
   it('extracts Arabic and Latin words alike', () => {
@@ -57,6 +57,20 @@ describe('lexicon', () => {
     expect(suggestWords(entries, 're')).toEqual([]);
     // The exact word itself is never suggested.
     expect(suggestWords(entries, 'regional')).toEqual([]);
+  });
+
+  it('orders most-repeated words first, breaking ties by recent use', () => {
+    const entries = [entry('regular', 5, 100), entry('regional', 9, 10), entry('regurgitation', 9, 200)];
+    // Count dominates: the two 9s come before the 5…
+    expect(suggestWords(entries, 'reg').map((item) => item.word)).toEqual([
+      'regurgitation',
+      'regional',
+      'regular',
+    ]);
+    // …and at equal counts the most recently used word leads.
+    expect(
+      suggestWords([entry('normal', 2, 5), entry('normative', 2, 9)], 'nor').map((item) => item.word),
+    ).toEqual(['normative', 'normal']);
   });
 
   it('finds the partially typed word left of the caret', () => {

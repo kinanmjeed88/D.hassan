@@ -4,10 +4,8 @@ import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } 
 export interface EchoBridge {
   readonly platform: 'desktop';
   saveExport(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
-  saveToArchive(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
   saveBackup(fileName: string, data: Uint8Array): Promise<SaveResult>;
   pickFile(accept: string): Promise<SavedFile | null>;
-  saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
   revealPath(path: string): Promise<void>;
   appVersion(): Promise<string>;
   /** Latest GitHub release payload (fetched by the main process, never the renderer). */
@@ -48,20 +46,12 @@ export class ElectronAdapter implements PlatformAdapter {
     return this.guard(() => this.bridge.saveExport(fileName, bytes, mimeType));
   }
 
-  async saveToArchive(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult> {
-    return this.guard(() => this.bridge.saveToArchive(fileName, bytes, mimeType));
-  }
-
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
     return this.guard(() => this.bridge.saveBackup(fileName, bytes));
   }
 
   async pickFile(accept: string): Promise<SavedFile | null> {
     return this.guard(() => this.bridge.pickFile(accept));
-  }
-
-  async saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null> {
-    return this.guard(() => this.bridge.saveBatch(files));
   }
 
   async revealPath(path: string): Promise<void> {

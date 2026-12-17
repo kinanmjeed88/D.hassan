@@ -84,7 +84,7 @@ export function decodeBase64(data: string): Uint8Array {
   return bytes;
 }
 
-/** Decodes the logo payload for binary consumers (the `.docx` writer). */
+/** Decodes the logo payload for binary consumers (image encoders). */
 export function clinicLogoBytes(logo: ClinicLogo): Uint8Array {
   return decodeBase64(logo.data);
 }

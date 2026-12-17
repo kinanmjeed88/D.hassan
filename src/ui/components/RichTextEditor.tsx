@@ -35,8 +35,6 @@ export interface RichTextEditorProps {
   readonly language: Language;
   readonly placeholder: string;
   readonly ariaLabel: string;
-  /** `page` fills an absolute box of the printed sheet; `form` sits in a card. */
-  readonly variant: 'page' | 'form';
   readonly className?: string;
   readonly style?: React.CSSProperties;
   /** Section title the editing bar is aligned with (defaults to the box top). */
@@ -72,18 +70,8 @@ function signatureOf(rich: RichText): string {
  * offered after three typed letters (learned on this device, ranked by use).
  */
 export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
-  const {
-    value,
-    language,
-    placeholder,
-    ariaLabel,
-    variant,
-    className,
-    style,
-    titleAnchorRef,
-    wordAssist,
-    onChange,
-  } = props;
+  const { value, language, placeholder, ariaLabel, className, style, titleAnchorRef, wordAssist, onChange } =
+    props;
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastSignature = useRef<string | null>(null);
   const composingRef = useRef(false);
@@ -275,7 +263,7 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     <>
       <div
         ref={editorRef}
-        className={`rich-text-editor is-${variant}${className ? ` ${className}` : ''}`}
+        className={`rich-text-editor${className ? ` ${className}` : ''}`}
         style={style}
         contentEditable
         suppressContentEditableWarning
@@ -332,7 +320,12 @@ export interface FormatToolbarProps {
 }
 
 /** Fallback metrics before the stack has been measured after its first paint. */
-const TOOLBAR_ESTIMATE = { width: 372, height: 44 };
+const TOOLBAR_ESTIMATE = { width: 340, height: 36 };
+
+/** Keeps a dragged bar fully inside the viewport with a small margin. */
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(value, max));
+}
 
 /**
  * Floating editing bar: clipboard tools, text styling, font size — and, one row
@@ -340,10 +333,12 @@ const TOOLBAR_ESTIMATE = { width: 372, height: 44 };
  *
  * The whole stack is rendered in a portal with fixed coordinates so it keeps a
  * readable, clickable size while the page itself is CSS-scaled to fit the
- * window. Its vertical position follows the *title* of the section being edited
- * (the printed "Report"/"Conclusion" heading, or the card title in form mode),
- * and every button owns a fixed slot so no control can ever cover another — the
- * dismiss ✕ included.
+ * window. By default its vertical position follows the *title* of the section
+ * being edited (the printed "Report"/"Conclusion" heading), and every button
+ * owns a fixed slot so no control can ever cover another — the dismiss ✕
+ * included. The grip at the head of the bar lets the clinician drag the whole
+ * stack anywhere on the screen; once dragged, the bar keeps that spot and the
+ * automatic anchoring stops fighting the hand that moved it.
  */
 export function FormatToolbar({
   anchor,
@@ -358,10 +353,14 @@ export function FormatToolbar({
 }: FormatToolbarProps): JSX.Element | null {
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [manual, setManual] = useState(false);
+  const dragOffset = useRef<{ dx: number; dy: number } | null>(null);
 
   useLayoutEffect(() => {
     if (!anchor || typeof window === 'undefined') return;
     const update = (): void => {
+      // A manually dragged bar owns its position; scrolling must not yank it back.
+      if (dragOffset.current !== null || manual) return;
       const stack = stackRef.current;
       const width = stack?.offsetWidth || TOOLBAR_ESTIMATE.width;
       const height = stack?.offsetHeight || TOOLBAR_ESTIMATE.height;
@@ -386,6 +385,35 @@ export function FormatToolbar({
       window.removeEventListener('resize', update);
     };
   });
+
+  /** Starts a pointer drag from the grip: the bar follows the finger/pointer. */
+  const beginDrag = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    const stack = stackRef.current;
+    if (!stack) return;
+    const rect = stack.getBoundingClientRect();
+    dragOffset.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+    setManual(true);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const moveDrag = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    const offset = dragOffset.current;
+    if (!offset || typeof window === 'undefined') return;
+    const width = stackRef.current?.offsetWidth || TOOLBAR_ESTIMATE.width;
+    const height = stackRef.current?.offsetHeight || TOOLBAR_ESTIMATE.height;
+    const left = clamp(event.clientX - offset.dx, 8, window.innerWidth - width - 8);
+    const top = clamp(event.clientY - offset.dy, 8, window.innerHeight - height - 8);
+    setPosition((previous) =>
+      previous && previous.left === left && previous.top === top ? previous : { left, top },
+    );
+  };
+
+  const endDrag = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    if (dragOffset.current === null) return;
+    dragOffset.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
 
   if (!anchor || typeof document === 'undefined') return null;
 
@@ -499,6 +527,27 @@ export function FormatToolbar({
         // The editor must keep its selection while a button is pressed.
         onMouseDown={(event) => event.preventDefault()}
       >
+        {/* Drag grip: pick the bar up and park it anywhere on the screen. */}
+        <button
+          type="button"
+          className="format-button is-drag"
+          aria-label={t('formatDrag', language)}
+          title={t('formatDrag', language)}
+          onPointerDown={beginDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="9" cy="6" r="1.6" />
+            <circle cx="15" cy="6" r="1.6" />
+            <circle cx="9" cy="12" r="1.6" />
+            <circle cx="15" cy="12" r="1.6" />
+            <circle cx="9" cy="18" r="1.6" />
+            <circle cx="15" cy="18" r="1.6" />
+          </svg>
+        </button>
+        <span className="format-divider" aria-hidden="true" />
         {editButtons.map((button) => (
           <button
             key={button.action}
