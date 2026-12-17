@@ -168,6 +168,20 @@ ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
   return { name: path.basename(filePath), bytes: new Uint8Array(data) };
 });
 
+// Native print dialog: the same printer list Windows itself offers. Background
+// printing is on so the clinic identity and page shading reproduce exactly.
+ipcMain.handle('echo:print', async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window) throw new Error('no-window');
+  await new Promise((resolve, reject) => {
+    window.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+      // Cancelling the dialog is a normal outcome, not an error.
+      if (!success && failureReason !== 'cancelled') reject(new Error(`print-failed:${failureReason}`));
+      else resolve();
+    });
+  });
+});
+
 ipcMain.handle('echo:reveal-path', async (_event, { targetPath }) => {
   if (typeof targetPath !== 'string') throw new Error('invalid-path');
   shell.showItemInFolder(targetPath);

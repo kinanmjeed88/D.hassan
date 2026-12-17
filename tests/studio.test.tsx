@@ -11,6 +11,7 @@ import type { AppSettings } from '@/core/settings';
 function createPlatform() {
   const saved: { name: string; bytes: Uint8Array; mimeType: string }[] = [];
   const backups: { name: string; bytes: Uint8Array }[] = [];
+  const print = vi.fn(async () => undefined);
   let pickedFile: { name: string; bytes: Uint8Array } | null = null;
 
   const platform: PlatformAdapter = {
@@ -24,12 +25,14 @@ function createPlatform() {
       return { location: 'C:/Docs/Backups' };
     }),
     pickFile: vi.fn(async () => pickedFile),
+    print,
   };
 
   return {
     platform,
     saved,
     backups,
+    print,
     setPickedFile(file: { name: string; bytes: Uint8Array } | null) {
       pickedFile = file;
     },
@@ -67,8 +70,7 @@ describe('useStudio', () => {
   });
 
   it('printing saves the report automatically and opens the system dialog', async () => {
-    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    const { platform, saved } = createPlatform();
+    const { platform, saved, print } = createPlatform();
     const repo = new ReportRepository();
     const { result } = renderHook(() => useStudio({ platform, reportRepository: repo }));
     await waitFor(() => expect(result.current.state.busy).toBe(false));
@@ -94,7 +96,6 @@ describe('useStudio', () => {
     expect(print).toHaveBeenCalledOnce();
     // …and no document file is generated or saved anywhere.
     expect(saved).toHaveLength(0);
-    print.mockRestore();
   });
 
   it('does not replace the last Arabic name with an earlier save snapshot', async () => {

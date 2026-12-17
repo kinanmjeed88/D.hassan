@@ -86,6 +86,9 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     const editor = editorRef.current;
     if (!editor) return;
     editor.innerHTML = richTextToHtml(rich);
+    // A trailing line break leaves the caret nowhere to rest on the new line;
+    // an empty text node after the last <br> is its anchor.
+    if (rich.text.endsWith('\n')) editor.appendChild(document.createTextNode(''));
     lastSignature.current = signatureOf(rich);
     if (caret) setSelectionOffsets(editor, caret.start, caret.end);
   }, []);
@@ -364,12 +367,10 @@ export function FormatToolbar({
       const stack = stackRef.current;
       const width = stack?.offsetWidth || TOOLBAR_ESTIMATE.width;
       const height = stack?.offsetHeight || TOOLBAR_ESTIMATE.height;
-      // "At the level of the titles": centred on the title the bar serves.
+      // "Above the titles": the stack's bottom edge rests just above the
+      // heading of the section being typed in ("Report" / "Conclusion").
       const level = (titleAnchorRef?.current ?? anchor).getBoundingClientRect();
-      const top = Math.max(
-        8,
-        Math.min(level.top + level.height / 2 - height / 2, window.innerHeight - height - 8),
-      );
+      const top = Math.max(8, Math.min(level.top - height - 8, window.innerHeight - height - 8));
       // Aligned to the editing box's end edge, clamped inside the viewport.
       const edge = anchor.getBoundingClientRect();
       const left = Math.max(8, Math.min(edge.right - width, window.innerWidth - width - 8));

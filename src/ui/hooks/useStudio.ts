@@ -308,9 +308,9 @@ export function useStudio(options: UseStudioOptions): Studio {
   );
 
   /**
-   * "Print": the report is saved automatically, then the system print dialog
-   * takes over — the browser (or Electron window) offers every installed
-   * printer. Resolves `true` when the dialog was opened.
+   * "Print": the report is saved automatically, then the platform opens the
+   * system print dialog — every installed printer is offered there. Resolves
+   * `true` when the dialog was opened successfully.
    */
   const printReport = useCallback(
     async (target?: EchoReport): Promise<boolean> => {
@@ -319,18 +319,17 @@ export function useStudio(options: UseStudioOptions): Studio {
       setBusy(true);
       try {
         await ensureSaved(report);
+        await platform.print();
         notify('success', 'saved');
+        return true;
       } catch (error) {
         notify('error', `exportFailed: ${message(error)}`);
         return false;
       } finally {
         setBusy(false);
       }
-      // window.print blocks until the dialog closes; the record is already saved.
-      window.print?.();
-      return true;
     },
-    [activeReport, ensureSaved, notify],
+    [activeReport, ensureSaved, notify, platform],
   );
 
   // --------------------------------------------------------------------- backup

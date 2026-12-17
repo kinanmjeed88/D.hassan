@@ -46,15 +46,21 @@ describe('lexicon', () => {
     expect(countDelta(['normal'], ['normal', 'normal'])).toEqual(['normal']);
   });
 
-  it('offers frequent learned words after three typed letters', () => {
+  it('offers frequent learned words as soon as one letter is typed', () => {
     const entries = [entry('regurgitation', 3), entry('regional', 9), entry('regular', 1), entry('rv', 50)];
     const suggestions = suggestWords(entries, 'reg');
     expect(suggestions.map((item) => item.word)).toEqual(['regional', 'regurgitation', 'regular']);
     // Ranked by how often the clinician actually used the word.
     expect(suggestWords([...entries, entry('regionals', 40)], 'REG')[0]!.word).toBe('regionals');
-    // Fewer than three letters: no bar at all.
-    expect(SUGGESTION_MIN_PREFIX).toBe(3);
-    expect(suggestWords(entries, 're')).toEqual([]);
+    // One letter already opens the bar; nothing typed means no bar at all.
+    expect(SUGGESTION_MIN_PREFIX).toBe(1);
+    expect(suggestWords(entries, 'r').map((item) => item.word)).toEqual([
+      'rv',
+      'regional',
+      'regurgitation',
+      'regular',
+    ]);
+    expect(suggestWords(entries, '')).toEqual([]);
     // The exact word itself is never suggested.
     expect(suggestWords(entries, 'regional')).toEqual([]);
   });

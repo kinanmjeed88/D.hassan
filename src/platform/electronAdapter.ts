@@ -6,6 +6,8 @@ export interface EchoBridge {
   saveExport(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
   saveBackup(fileName: string, data: Uint8Array): Promise<SaveResult>;
   pickFile(accept: string): Promise<SavedFile | null>;
+  /** Opens the native Windows print dialog (every installed printer). */
+  print(): Promise<void>;
   revealPath(path: string): Promise<void>;
   appVersion(): Promise<string>;
   /** Latest GitHub release payload (fetched by the main process, never the renderer). */
@@ -52,6 +54,10 @@ export class ElectronAdapter implements PlatformAdapter {
 
   async pickFile(accept: string): Promise<SavedFile | null> {
     return this.guard(() => this.bridge.pickFile(accept));
+  }
+
+  async print(): Promise<void> {
+    await this.guard(() => this.bridge.print());
   }
 
   async revealPath(path: string): Promise<void> {

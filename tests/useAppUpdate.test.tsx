@@ -263,6 +263,7 @@ describe('useRuntimeVersion', () => {
       kind: 'desktop',
       saveExport: vi.fn(),
       saveBackup: vi.fn(),
+      print: vi.fn(),
       pickFile: vi.fn(),
       appVersion,
     }) as unknown as PlatformAdapter;

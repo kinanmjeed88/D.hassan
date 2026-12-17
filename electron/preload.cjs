@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('echoBridge', {
 
   pickFile: (accept) => ipcRenderer.invoke('echo:pick-file', { accept: String(accept || '.zip') }),
 
+  print: () => ipcRenderer.invoke('echo:print'),
+
   revealPath: (targetPath) => ipcRenderer.invoke('echo:reveal-path', { targetPath: String(targetPath) }),
 
   appVersion: () => ipcRenderer.invoke('echo:app-version'),

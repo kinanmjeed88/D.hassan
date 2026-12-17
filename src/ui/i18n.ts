@@ -20,6 +20,11 @@ export const STRINGS: Dictionary = {
     ar: 'يحفظ التقرير تلقائياً ثم يفتح نافذة الطباعة في النظام.',
   },
   exportImage: { en: 'Export image', ar: 'تصدير صورة' },
+  patientRequired: {
+    en: 'Enter the patient name and age first.',
+    ar: 'الرجاء كتابة اسم المريض والعمر أولاً.',
+  },
+  noticeOk: { en: 'OK', ar: 'حسناً' },
   saved: { en: 'Saved', ar: 'تم الحفظ' },
   unsaved: { en: 'Unsaved changes', ar: 'تغييرات غير محفوظة' },
   delete: { en: 'Delete', ar: 'حذف' },

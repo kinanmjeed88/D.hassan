@@ -1,5 +1,5 @@
 import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
 import type { RichText } from '@/core/richText';
 import { useLexicon } from '@/ui/hooks/useLexicon';
@@ -34,6 +34,7 @@ export function App(): JSX.Element {
   // One shared, learned vocabulary for both narrative editors.
   const wordAssist = useLexicon();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
   const runtimeVersion = useRuntimeVersion(platform);
   const update = useAppUpdate({
@@ -130,16 +131,14 @@ export function App(): JSX.Element {
 
   /**
    * Identity gate: printing and exporting need the patient's name and age on
-   * the page first. The buttons stay pressable — pressing them too early says
-   * exactly what is missing and stops.
+   * the page first. The buttons stay pressable — pressing them too early opens
+   * an in-app alert that says exactly what is missing, then stops.
    */
   const ensurePatientReady = useCallback((): boolean => {
     if (report && isPatientReady(report.patient)) return true;
-    window.alert(
-      language === 'ar' ? 'الرجاء كتابة اسم المريض والعمر أولاً.' : 'Enter the patient name and age first.',
-    );
+    setNoticeOpen(true);
     return false;
-  }, [language, report]);
+  }, [report]);
 
   const handleExportImage = useCallback(() => {
     if (!ensurePatientReady()) return;
@@ -374,11 +373,61 @@ export function App(): JSX.Element {
         </div>
       ) : null}
 
+      {noticeOpen ? (
+        <NoticeDialog
+          message={t('patientRequired', language)}
+          closeLabel={t('noticeOk', language)}
+          onClose={() => setNoticeOpen(false)}
+        />
+      ) : null}
+
       {state.toast ? (
         <div className={`toast toast-${state.toast.tone}`} role="status" onClick={dismissToast}>
           {renderToast(state.toast.text, language)}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+interface NoticeDialogProps {
+  readonly message: string;
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+}
+
+/**
+ * The alert shown when an action needs the patient identity first. It is an
+ * in-app dialog rather than `window.alert` so it works identically in every
+ * shell — including preview frames where browser modals are suppressed.
+ */
+function NoticeDialog({ message, closeLabel, onClose }: NoticeDialogProps): JSX.Element {
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  return (
+    <div
+      className="notice-overlay"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label={message}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section className="notice-dialog">
+        <p className="notice-message">{message}</p>
+        <div className="update-actions">
+          <button ref={closeRef} type="button" className="button primary" onClick={onClose}>
+            {closeLabel}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

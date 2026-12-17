@@ -161,7 +161,7 @@ textarea {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 1300;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
@@ -690,7 +690,7 @@ textarea {
 .action-bar {
   position: sticky;
   top: var(--shell-top);
-  z-index: 25;
+  z-index: 1300;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1139,7 +1139,7 @@ input[dir='auto'] {
   position: fixed;
   inset-inline-end: calc(22px + var(--safe-right));
   bottom: calc(22px + var(--safe-bottom));
-  z-index: 60;
+  z-index: 1400;
   max-width: min(480px, calc(100vw - 44px));
   padding: 13px 17px;
   border-radius: var(--radius);
@@ -1447,12 +1447,41 @@ input[dir='auto'] {
 .update-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 1500;
   display: grid;
   place-items: center;
   padding: 1rem;
   background: rgb(15 23 42 / 58%);
   backdrop-filter: blur(5px);
+}
+
+.notice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 45%);
+  backdrop-filter: blur(4px);
+}
+
+.notice-dialog {
+  width: min(100%, 24rem);
+  padding: 1.5rem;
+  border: 1px solid var(--border, #dbe4ed);
+  border-radius: 1rem;
+  background: var(--surface, #fff);
+  color: var(--text, #0f172a);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 30%);
+  text-align: center;
+}
+
+.notice-message {
+  margin: 0 0 1rem;
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 600;
 }
 
 .update-dialog {

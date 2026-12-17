@@ -17,8 +17,9 @@ async function fillPatientIdentity(name: string, age: string): Promise<void> {
  * This is the closest verification to launching the packaged app that the
  * sandbox supports (no browser/emulator is available here).
  */
-function installPlatform(): { exported: Uint8Array[] } {
+function installPlatform(): { exported: Uint8Array[]; print: ReturnType<typeof vi.fn> } {
   const exported: Uint8Array[] = [];
+  const print = vi.fn(async () => undefined);
   const platform: PlatformAdapter = {
     kind: 'browser',
     saveExport: vi.fn(async (_name: string, bytes: Uint8Array) => {
@@ -27,9 +28,10 @@ function installPlatform(): { exported: Uint8Array[] } {
     }),
     saveBackup: vi.fn(async () => ({ location: 'Downloads' })),
     pickFile: vi.fn(async () => null),
+    print,
   };
   setPlatform(platform);
-  return { exported };
+  return { exported, print };
 }
 
 describe('App', () => {
@@ -56,7 +58,7 @@ describe('App', () => {
   });
 
   it('creates a report and lists the patient after print saves it', async () => {
-    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { print } = installPlatform();
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
 
@@ -98,8 +100,7 @@ describe('App', () => {
   });
 
   it('alerts instead of printing until the patient name and age are written', async () => {
-    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
-    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { print } = installPlatform();
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
@@ -111,22 +112,25 @@ describe('App', () => {
     expect(prints).toHaveLength(2);
     for (const button of prints) expect(button).toBeEnabled();
     await userEvent.click(prints[0]!);
-    expect(alert).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Enter the patient name and age first.');
     expect(print).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     await userEvent.click(screen.getAllByRole('button', { name: /Export image/ })[0]!);
-    expect(alert).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
     expect(print).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
 
     // A name alone is not enough — the age counts too.
     await userEvent.type(screen.getByLabelText('Patient name', { selector: '.sheet-cell' }), 'Sara');
     await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
-    expect(alert).toHaveBeenCalledTimes(3);
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
     expect(print).not.toHaveBeenCalled();
 
     await userEvent.type(screen.getByLabelText('Age'), '33');
     await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
-    expect(alert).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(print).toHaveBeenCalledOnce();
   });
 

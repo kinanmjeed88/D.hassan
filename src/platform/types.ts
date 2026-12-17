@@ -27,6 +27,13 @@ export interface PlatformAdapter {
   /** Saves a backup archive. */
   saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult>;
 
+  /**
+   * Opens the system print dialog, listing every installed printer. On the web
+   * and Android this is `window.print()`; the Windows shell prints through its
+   * main process so the native printer dialog is what appears.
+   */
+  print(): Promise<void>;
+
   /** Opens a previously saved backup location (desktop only). */
   revealPath?(path: string): Promise<void>;
 

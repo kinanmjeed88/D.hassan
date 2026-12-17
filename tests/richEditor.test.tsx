@@ -169,10 +169,28 @@ describe('rich text editor', () => {
     editor.append(document.createTextNode('\nand mild mr'));
     fireEvent.input(editor);
     expect(lastRich(onChange).text).toBe('Normal lv size\nAnd mild mr');
-    expect(editor.textContent).toBe('Normal lv size\nAnd mild mr');
+    // Line breaks render as <br>, which round-trip back to '\n'.
+    expect(editor.querySelectorAll('br')).toHaveLength(1);
+    expect(readRichText(editor).text).toBe('Normal lv size\nAnd mild mr');
   });
 
-  it('offers learned words after three letters and inserts the chosen one', () => {
+  it('moves to a new line with a single Enter', () => {
+    const { editor, onChange } = renderEditor(richTextOf('Normal lv size'));
+    fireEvent.focus(editor);
+    select(editor, 14, 14);
+
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    // One press, one line: the break is a real line the caret can sit on.
+    expect(lastRich(onChange).text).toBe('Normal lv size\n');
+    expect(editor.querySelectorAll('br')).toHaveLength(1);
+    expect(readRichText(editor).text).toBe('Normal lv size\n');
+
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    expect(lastRich(onChange).text).toBe('Normal lv size\n\n');
+    expect(readRichText(editor).text).toBe('Normal lv size\n\n');
+  });
+
+  it('offers learned words while a fragment is typed and inserts the chosen one', () => {
     const suggest = vi.fn((prefix: string) =>
       prefix === 'regu'
         ? [

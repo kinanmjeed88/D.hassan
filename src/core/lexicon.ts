@@ -21,8 +21,8 @@ export interface WordSuggestion {
   readonly count: number;
 }
 
-/** Minimum prefix typed before suggestions appear. */
-export const SUGGESTION_MIN_PREFIX = 3;
+/** Minimum prefix typed before suggestions appear (one letter is enough). */
+export const SUGGESTION_MIN_PREFIX = 1;
 
 /** Most suggestions offered at once. */
 export const SUGGESTION_LIMIT = 6;
@@ -97,9 +97,10 @@ export function partialWordBefore(text: string, caret: number): { start: number;
 /**
  * Frequent previously-used words that start with `prefix`.
  *
- * Ranked most-repeated first (usage count), then by most recent use, then
- * alphabetically for determinism, and limited to {@link SUGGESTION_LIMIT}.
- * The exact prefix itself is never suggested.
+ * One typed letter is enough to open the bar. Ranked most-repeated first
+ * (usage count), then by most recent use, then alphabetically for determinism,
+ * and limited to {@link SUGGESTION_LIMIT}. The exact prefix itself is never
+ * suggested.
  */
 export function suggestWords(
   entries: Iterable<LexiconEntry>,
