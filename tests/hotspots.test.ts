@@ -47,8 +47,16 @@ describe('templateHotspots — cells', () => {
   });
 
   it('exposes the eight printable parameters in reading order', () => {
-    const parameterKeys = cells.filter((cell) => cell.kind === 'parameter').map((cell) => cell.key);
-    expect(parameterKeys).toEqual([
+    const parameters = cells
+      .filter((cell) => cell.kind === 'parameter')
+      .map((cell) => ({ key: cell.key, x: cell.box.x, y: cell.box.y }));
+    // Reading order is down the left column, then down the right one — the same
+    // path the doctor follows on the paper.
+    const path = parameters
+      .slice()
+      .sort((left, right) => (left.x === right.x ? left.y - right.y : left.x - right.x))
+      .map((cell) => cell.key);
+    expect(path).toEqual([
       'field.lvef',
       'field.lvedd',
       'field.ivsd',
@@ -58,6 +66,8 @@ describe('templateHotspots — cells', () => {
       'field.aortic-annulus',
       'field.ascending-aorta',
     ]);
+    // Four rows per column, and every cell sits inside its own row band.
+    expect(new Set(parameters.map((cell) => cell.y)).size).toBe(4);
   });
 
   it('puts every parameter cell inside its table cell', () => {

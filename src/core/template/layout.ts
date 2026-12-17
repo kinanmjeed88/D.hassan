@@ -37,7 +37,6 @@ import {
   pageHeight,
   printPixels,
   signatureBaseline,
-  signatureRule,
   SIGNATURE_LABEL,
 } from './geometry';
 
@@ -234,38 +233,26 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
 /**
  * Signature band at the foot of the page.
  *
- * One ruled line to sign on and the word `signature`, right-aligned like every
- * other entry on the sheet. The printed doctor name and the stamp frame were
- * removed by request; the band keeps its position inside the print-safe margin
- * so nothing is ever clipped when the page is printed.
+ * The word `signature` alone, right-aligned on the closing row of the sheet: no
+ * rule beneath it (by request), no printed doctor name and no stamp frame. It is
+ * lifted clear of the print-safe margin so nothing is clipped by A4 printing.
  */
 function footerBlocks(): LayoutBlock[] {
-  const { ruleWeight, labelSizePt } = FOOTER;
+  const { labelSizePt } = FOOTER;
+  const width = NARRATIVE_BOXES.report.width;
 
-  const rule = signatureRule();
-  const blocks: LayoutBlock[] = [
-    {
-      kind: 'line',
-      x1: rule.x1,
-      y1: rule.y,
-      x2: rule.x2,
-      y2: rule.y,
-      color: INK,
-      width: ruleWeight,
-    },
+  return [
     {
       kind: 'text',
-      x: rule.x2,
+      x: NARRATIVE_BOXES.report.x + width,
       y: signatureBaseline(),
       text: SIGNATURE_LABEL,
       size: printPixels(labelSizePt),
       font: SERIF_STACK,
       align: 'right',
-      maxWidth: rule.x2 - rule.x1,
+      maxWidth: width,
     },
   ];
-
-  return blocks;
 }
 
 /**

@@ -164,47 +164,19 @@ function buildBody(
 }
 
 /**
- * Signature band at the foot of the page: one ruled line and the word
- * `signature`, right-aligned exactly as on the canvas sheet.
+ * Signature band at the foot of the page: the word `signature` alone,
+ * right-aligned exactly as on the canvas sheet.
  *
- * The doctor name and stamp frame of the earlier layout are gone, so Word and
- * the printed preview cannot diverge.
+ * By request there is no rule beneath it and no printed doctor name or stamp
+ * frame, so the Word page and the printed preview cannot diverge.
  */
 function signatureBand(): Child[] {
-  const { labelSizePt, ruleWeight } = FOOTER;
+  const { labelSizePt } = FOOTER;
 
   return [
-    // Separating rule: a one-row table with only its top border visible keeps
-    // the exact width of the narrative boxes.
-    new Table({
-      width: { size: twips(NARRATIVE_BOXES.report.width), type: WidthType.DXA },
-      columnWidths: [twips(NARRATIVE_BOXES.report.width)],
-      alignment: AlignmentType.CENTER,
-      layout: TableLayoutType.FIXED,
-      rows: [
-        new TableRow({
-          height: { value: twips(Math.max(ruleWeight * 2, 8)), rule: 'exact' },
-          children: [
-            new TableCell({
-              borders: {
-                top: {
-                  style: BorderStyle.SINGLE,
-                  size: Math.max(1, Math.round((ruleWeight / DPI) * 72 * 2)),
-                  color: '111111',
-                },
-                bottom: TRANSPARENT,
-                left: TRANSPARENT,
-                right: TRANSPARENT,
-              },
-              children: [new Paragraph({ children: [new TextRun({ text: '', size: 2 })] })],
-            }),
-          ],
-        }),
-      ],
-    }),
     new Paragraph({
       alignment: AlignmentType.RIGHT,
-      spacing: { before: 60, after: 0 },
+      spacing: { before: 240, after: 0 },
       children: [
         new TextRun({
           text: SIGNATURE_LABEL,
