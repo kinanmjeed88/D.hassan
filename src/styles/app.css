@@ -741,7 +741,8 @@ textarea {
   padding: 0;
 }
 
-.export-image-button svg {
+.export-image-button svg,
+.action-bar .icon-button svg {
   width: 19px;
   height: 19px;
 }
@@ -1232,6 +1233,7 @@ input[dir='auto'] {
   .editor-float-stack,
   .toast,
   .update-overlay,
+  .notice-overlay,
   .empty-state {
     display: none !important;
   }
@@ -1482,6 +1484,25 @@ input[dir='auto'] {
   font-size: 15px;
   line-height: 1.6;
   font-weight: 600;
+}
+
+.paste-area {
+  width: 100%;
+  min-height: 110px;
+  padding: 10px 12px;
+  border: 1px solid var(--ink-200);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--ink-900);
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.paste-area:focus {
+  border-color: var(--brand-400);
+  box-shadow: var(--ring);
 }
 
 .update-dialog {

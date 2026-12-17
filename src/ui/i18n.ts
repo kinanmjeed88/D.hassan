@@ -78,6 +78,10 @@ export const STRINGS: Dictionary = {
   formatCopy: { en: 'Copy (Ctrl+C)', ar: 'نسخ (Ctrl+C)' },
   formatPaste: { en: 'Paste (Ctrl+V)', ar: 'لصق (Ctrl+V)' },
   formatDismiss: { en: 'Hide the editing bar', ar: 'إخفاء شريط التحرير' },
+  pasteFallback: {
+    en: 'This frame may not read the clipboard directly. Press Ctrl+V (or right-click → Paste) in the box below.',
+    ar: 'لا يستطيع هذا الإطار قراءة الحافظة مباشرة. اضغط Ctrl+V (أو انقر بزر يمين ثم لصق) في المربع أدناه.',
+  },
   formatDrag: { en: 'Drag to move', ar: 'اسحب للتحريك' },
   suggestions: { en: 'Word suggestions', ar: 'اقتراحات الكلمات' },
 };

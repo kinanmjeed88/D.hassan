@@ -159,6 +159,22 @@ describe('rich text editor', () => {
     expect(editor.querySelector('b')).toBeNull();
   });
 
+  it('falls back to the paste box when the clipboard cannot be read', async () => {
+    const { editor, onChange } = renderEditor(richTextOf('Normal lv size'));
+    fireEvent.focus(editor);
+    select(editor, 14, 14);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Paste (Ctrl+V)' }));
+
+    // The paste box takes over: the browser's own paste event still works.
+    const box = await screen.findByRole('dialog', { name: 'Paste (Ctrl+V)' });
+    const area = within(box).getByRole('textbox');
+    fireEvent.paste(area, { clipboardData: { getData: () => ' mild mr' } });
+
+    // The text lands at the remembered caret, not wherever focus wandered.
+    expect(lastRich(onChange).text).toBe('Normal lv size mild mr');
+  });
+
   it('opens every new line with a capital letter while typing', () => {
     const { editor, onChange } = renderEditor(richTextOf(''));
     fireEvent.focus(editor);

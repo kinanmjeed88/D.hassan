@@ -323,7 +323,7 @@ export function useStudio(options: UseStudioOptions): Studio {
         notify('success', 'saved');
         return true;
       } catch (error) {
-        notify('error', `exportFailed: ${message(error)}`);
+        notify('error', `printFailed: ${message(error)}`);
         return false;
       } finally {
         setBusy(false);

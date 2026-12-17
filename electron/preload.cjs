@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('echoBridge', {
 
   print: () => ipcRenderer.invoke('echo:print'),
 
+  readClipboardText: () => ipcRenderer.invoke('echo:clipboard-read'),
+
   revealPath: (targetPath) => ipcRenderer.invoke('echo:reveal-path', { targetPath: String(targetPath) }),
 
   appVersion: () => ipcRenderer.invoke('echo:app-version'),

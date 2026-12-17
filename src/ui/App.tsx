@@ -511,6 +511,10 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
     cancelled: { en: 'Cancelled', ar: 'تم الإلغاء' },
     exportSuccess: { en: 'Exported to', ar: 'تم التصدير إلى' },
     exportFailed: { en: 'Export failed', ar: 'فشل التصدير' },
+    printFailed: {
+      en: 'Printing is unavailable here — press Ctrl+P instead.',
+      ar: 'الطباعة غير متاحة هنا — اضغط Ctrl+P بدلاً منها.',
+    },
     backupSuccess: { en: 'Backup created at', ar: 'تم إنشاء النسخة في' },
     backupFailed: { en: 'Backup failed', ar: 'فشل النسخ الاحتياطي' },
     restoreSuccess: { en: 'Reports restored', ar: 'تمت الاستعادة' },
