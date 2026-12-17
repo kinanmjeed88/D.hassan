@@ -83,4 +83,23 @@ export class BrowserAdapter implements PlatformAdapter {
   async pickFile(accept: string): Promise<SavedFile | null> {
     return pickFileWithInput(accept);
   }
+
+  async print(): Promise<void> {
+    printPage();
+  }
+}
+
+/**
+ * Opens the system print dialog for the current page.
+ *
+ * Shared by every WebView-based shell; the call blocks until the dialog closes,
+ * exactly like the browser's own Ctrl+P.
+ */
+export function printPage(): void {
+  try {
+    window.print();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new PlatformError(message || 'printing unavailable', 'io');
+  }
 }

@@ -18,7 +18,7 @@ export interface SavedFile {
 export interface PlatformAdapter {
   readonly kind: 'browser' | 'android' | 'desktop';
 
-  /** Saves a generated report (Word/PNG) and reports where it landed. */
+  /** Saves a generated report image and reports where it landed. */
   saveExport(fileName: string, bytes: Uint8Array, mimeType: string, doctorName?: string): Promise<SaveResult>;
 
   /** Opens the document/file picker and returns the picked file (or null). */
@@ -28,10 +28,11 @@ export interface PlatformAdapter {
   saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult>;
 
   /**
-   * Writes all files under a single folder chosen by the user (desktop/browser).
-   * Returns the number of files written, or `null` when unsupported.
+   * Opens the system print dialog, listing every installed printer. On the web
+   * and Android this is `window.print()`; the Windows shell prints through its
+   * main process so the native printer dialog is what appears.
    */
-  saveBatch?(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
+  print(): Promise<void>;
 
   /** Opens a previously saved backup location (desktop only). */
   revealPath?(path: string): Promise<void>;

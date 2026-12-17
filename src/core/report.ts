@@ -6,20 +6,6 @@ import type { ReferenceAlgorithm } from './types';
 /** Bump only when the persisted shape changes in a non-additive way. */
 export const SCHEMA_VERSION = 3;
 
-/**
- * How the report is presented in the editor.
- *  - `sheet`   : type directly onto the printed page, with the fill-in tools.
- *  - `form`    : the labelled form workspace, page shown read-only beside it.
- */
-export type EditorMode = 'sheet' | 'form';
-
-/** Modes accepted from untrusted input; anything else becomes `sheet`. */
-export const EDITOR_MODES: readonly EditorMode[] = ['sheet', 'form'];
-
-export function isEditorMode(value: unknown): value is EditorMode {
-  return typeof value === 'string' && (EDITOR_MODES as readonly string[]).includes(value);
-}
-
 export interface PatientInfo {
   name: string;
   age: string;
@@ -50,8 +36,6 @@ export interface EchoReport {
   /** Stable UUID v4. */
   id: string;
   schemaVersion: number;
-  /** Editor presentation chosen by the clinician. */
-  mode: EditorMode;
   /** Resized free-text boxes; `null` = the template's own heights. */
   boxHeights: BoxHeights | null;
   patient: PatientInfo;
@@ -95,7 +79,6 @@ export function createEmptyReport(now: Date = new Date()): EchoReport {
   return {
     id: newReportId(),
     schemaVersion: SCHEMA_VERSION,
-    mode: 'sheet',
     boxHeights: null,
     patient: emptyPatient(now),
     filterId: DEFAULT_FILTER_ID,
@@ -156,6 +139,16 @@ export function validatePatient(patient: PatientInfo): ValidationErrors {
   return errors;
 }
 
+/**
+ * The report may be printed (and thereby saved) only once the two identity
+ * facts every page must carry are written: the patient's name and age.
+ */
+export function isPatientReady(patient: PatientInfo): boolean {
+  if (patient.name.trim().length < 2) return false;
+  const age = parseMeasurement(patient.age);
+  return Number.isFinite(age) && age >= 0 && age <= 130;
+}
+
 /** Validates a full report; measurement-level errors are keyed by field ID. */
 export function validateReport(report: EchoReport): ValidationErrors {
   const errors = validatePatient(report.patient);
@@ -203,8 +196,6 @@ export function parseReport(input: unknown): EchoReport | null {
   return {
     id,
     schemaVersion: SCHEMA_VERSION,
-    // Legacy preview reports open directly on the editable sheet.
-    mode: isEditorMode(record['mode']) ? record['mode'] : 'sheet',
     boxHeights: parseBoxHeights(record['boxHeights']),
     patient: {
       name: asString(patient['name']),

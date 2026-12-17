@@ -4,8 +4,9 @@ import {
   SIZE_STEPS,
   applyFormat,
   applyFormatAction,
-  cycleScale,
   formatAt,
+  growScale,
+  normaliseLineStarts,
   normaliseSpans,
   plainRichText,
   rangeFormat,
@@ -13,8 +14,10 @@ import {
   richTextOf,
   richTextParagraphs,
   richTextRuns,
+  shrinkScale,
   toggleBold,
   toggleUnderline,
+  uppercaseLineStarts,
   wordRangeAround,
   wrapRichText,
   type FormatSpan,
@@ -81,15 +84,45 @@ describe('rich text model', () => {
     expect(formatAt(rich, 13)).toEqual(PLAIN_FORMAT);
   });
 
-  it('cycles the type size normal → large → larger → normal', () => {
+  it('steps the type size up and back down with the two size actions', () => {
     const text = 'Important finding';
-    let rich = cycleScale(plainRichText(text), 0, 9);
+    let rich = growScale(plainRichText(text), 0, 9);
     expect(rangeFormat(rich, 0, 9).scale).toBe(1.3);
-    rich = cycleScale(rich, 0, 9);
+    rich = growScale(rich, 0, 9);
     expect(rangeFormat(rich, 0, 9).scale).toBe(1.6);
-    rich = cycleScale(rich, 0, 9);
+    // Growing at the largest step stays there — shrink is its own action.
+    rich = growScale(rich, 0, 9);
+    expect(rangeFormat(rich, 0, 9).scale).toBe(1.6);
+    rich = shrinkScale(rich, 0, 9);
+    expect(rangeFormat(rich, 0, 9).scale).toBe(1.3);
+    rich = shrinkScale(rich, 0, 9);
     expect(rangeFormat(rich, 0, 9).scale).toBe(1);
     expect(rich.spans).toEqual([]);
+    // Shrinking already-plain text returns the value untouched.
+    const plain = plainRichText(text);
+    expect(shrinkScale(plain, 0, 9)).toBe(plain);
+  });
+
+  it('opens every line with a capital letter', () => {
+    expect(uppercaseLineStarts('normal lv size\nmild regurgitation')).toBe(
+      'Normal lv size\nMild regurgitation',
+    );
+    // The very first line counts too, and indentation is skipped.
+    expect(uppercaseLineStarts('  severe stenosis')).toBe('  Severe stenosis');
+    // Arabic has no case: text passes through untouched, offsets and all.
+    expect(uppercaseLineStarts('حجم طبيعي\nوظيفة جيدة')).toBe('حجم طبيعي\nوظيفة جيدة');
+    // Digits lead the line — nothing to capitalise.
+    expect(uppercaseLineStarts('1995 - dilated')).toBe('1995 - dilated');
+    // Length is preserved, so formatting spans stay valid.
+    const rich = richTextOf('normal lv\nmild mr', [
+      { start: 0, end: 6, format: { bold: true, underline: false, scale: 1 } },
+    ]);
+    const normalised = normaliseLineStarts(rich);
+    expect(normalised.text).toBe('Normal lv\nMild mr');
+    expect(normalised.spans).toEqual(rich.spans);
+    // An already-correct text returns the very same value.
+    const fine = richTextOf('Fine');
+    expect(normaliseLineStarts(fine)).toBe(fine);
   });
 
   it('expands a collapsed caret to the word under it', () => {

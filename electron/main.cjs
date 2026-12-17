@@ -168,21 +168,18 @@ ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
   return { name: path.basename(filePath), bytes: new Uint8Array(data) };
 });
 
-ipcMain.handle('echo:save-batch', async (_event, { files }) => {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    title: 'Choose destination folder',
-    properties: ['openDirectory', 'createDirectory'],
+// Native print dialog: the same printer list Windows itself offers. Background
+// printing is on so the clinic identity and page shading reproduce exactly.
+ipcMain.handle('echo:print', async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window) throw new Error('no-window');
+  await new Promise((resolve, reject) => {
+    window.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+      // Cancelling the dialog is a normal outcome, not an error.
+      if (!success && failureReason !== 'cancelled') reject(new Error(`print-failed:${failureReason}`));
+      else resolve();
+    });
   });
-  if (canceled || filePaths.length === 0) return null;
-  const root = filePaths[0];
-  let written = 0;
-  for (const file of files) {
-    const target = path.join(root, safeRelativePath(file.path));
-    await ensureDir(path.dirname(target));
-    await fs.writeFile(target, Buffer.from(file.bytes));
-    written += 1;
-  }
-  return written;
 });
 
 ipcMain.handle('echo:reveal-path', async (_event, { targetPath }) => {
@@ -249,8 +246,6 @@ ipcMain.handle('echo:update-install', async (_event, { installerPath }) => {
 
 function buildFilters(mimeType) {
   switch (mimeType) {
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
-      return [{ name: 'Word document', extensions: ['docx'] }];
     case 'image/png':
       return [{ name: 'PNG image', extensions: ['png'] }];
     case 'image/jpeg':

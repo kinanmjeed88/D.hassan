@@ -5,13 +5,13 @@ import { useStudio } from '@/ui/hooks/useStudio';
 import type { PlatformAdapter } from '@/platform/types';
 import { readBackupArchive } from '@/core/backup';
 import type { EchoReport } from '@/core/report';
-import { strFromU8, unzipSync } from 'fflate';
+import type { AppSettings } from '@/core/settings';
 
 /** In-memory platform double that records everything the app persists. */
 function createPlatform() {
   const saved: { name: string; bytes: Uint8Array; mimeType: string }[] = [];
   const backups: { name: string; bytes: Uint8Array }[] = [];
-  const batch: { path: string; bytes: Uint8Array }[] = [];
+  const print = vi.fn(async () => undefined);
   let pickedFile: { name: string; bytes: Uint8Array } | null = null;
 
   const platform: PlatformAdapter = {
@@ -25,17 +25,14 @@ function createPlatform() {
       return { location: 'C:/Docs/Backups' };
     }),
     pickFile: vi.fn(async () => pickedFile),
-    saveBatch: vi.fn(async (files) => {
-      batch.push(...files);
-      return files.length;
-    }),
+    print,
   };
 
   return {
     platform,
     saved,
     backups,
-    batch,
+    print,
     setPickedFile(file: { name: string; bytes: Uint8Array } | null) {
       pickedFile = file;
     },
@@ -67,7 +64,38 @@ describe('useStudio', () => {
     expect(report).not.toBeNull();
     expect(report!.filterId).toBe('adult-general');
     expect(report!.findings.length).toBeGreaterThan(20);
+    // The referring physician is the clinician's call: the field starts empty.
+    expect(report!.patient.referredBy).toBe('');
     expect(result.current.state.dirty).toBe(true);
+  });
+
+  it('printing saves the report automatically and opens the system dialog', async () => {
+    const { platform, saved, print } = createPlatform();
+    const repo = new ReportRepository();
+    const { result } = renderHook(() => useStudio({ platform, reportRepository: repo }));
+    await waitFor(() => expect(result.current.state.busy).toBe(false));
+
+    act(() => result.current.actions.createReport());
+    act(() =>
+      result.current.actions.patchReport((current) => ({
+        ...current,
+        patient: { ...current.patient, name: 'Sara Kadhim', age: '33' },
+      })),
+    );
+    let ready = false;
+    await act(async () => {
+      ready = await result.current.actions.printReport();
+    });
+
+    expect(ready).toBe(true);
+    // The record is saved before the dialog — printing is the save.
+    expect(result.current.state.dirty).toBe(false);
+    const [record] = await repo.listReports();
+    expect(record?.patient.name).toBe('Sara Kadhim');
+    // The system print dialog is what carries the page to the printer…
+    expect(print).toHaveBeenCalledOnce();
+    // …and no document file is generated or saved anywhere.
+    expect(saved).toHaveLength(0);
   });
 
   it('does not replace the last Arabic name with an earlier save snapshot', async () => {
@@ -82,7 +110,7 @@ describe('useStudio', () => {
       rename('حيدر حسن فاهم');
     });
     const full = 'حيدر حسن فاهم كرار';
-    let pending!: Promise<void>;
+    let pending!: Promise<boolean>;
     act(() => {
       pending = result.current.actions.saveReport();
       rename(full);
@@ -128,50 +156,14 @@ describe('useStudio', () => {
     expect(persisted[0]!.conclusion).toBe('Normal study');
   });
 
-  it('keeps measurements when the filter changes', async () => {
-    const { platform } = createPlatform();
-    const { result } = renderHook(() => useStudio({ platform }));
-    await waitFor(() => expect(result.current.state.busy).toBe(false));
-
-    act(() => result.current.actions.createReport());
-    act(() =>
-      result.current.actions.patchReport((current) => ({
-        ...current,
-        findings: current.findings.map((f) => (f.fieldId === 'lvef' ? { ...f, value: '55' } : f)),
-      })),
-    );
-    act(() => result.current.actions.setFilter('heart-failure'));
-
-    const report = result.current.state.activeReport!;
-    expect(report.filterId).toBe('heart-failure');
-    expect(report.findings.find((f) => f.fieldId === 'lvef')?.value).toBe('55');
-    // Only the new filter's parameters plus measurements captured under the old
-    // one survive; blank leftovers of the previous filter are dropped.
-    const heartFailureFields = new Set([
-      'lvef',
-      'lvedd',
-      'lvesd',
-      'lv-mass-index',
-      'la-volume-index',
-      'e-wave',
-      'a-wave',
-      'e-a-ratio',
-      'e-prime-septal',
-      'e-over-prime',
-      'deceleration-time',
-      'tapse',
-      'pasp',
-      'ivc-diameter',
-      'pericardial-effusion',
-    ]);
-    expect(
-      report.findings.every((finding) => heartFailureFields.has(finding.fieldId) || finding.value !== ''),
-    ).toBe(true);
-  });
-
-  it('exports Word through the platform adapter', async () => {
+  it('exports an image and saves the report automatically', async () => {
     const { platform, saved } = createPlatform();
-    const { result } = renderHook(() => useStudio({ platform }));
+    const repo = new ReportRepository();
+    const createImage = vi.fn(async (_report: EchoReport, _settings: AppSettings) => ({
+      bytes: new Uint8Array([1, 2, 3]),
+      extension: 'png' as const,
+    }));
+    const { result } = renderHook(() => useStudio({ platform, createImage, reportRepository: repo }));
     await waitFor(() => expect(result.current.state.busy).toBe(false));
 
     act(() => result.current.actions.createReport());
@@ -182,33 +174,18 @@ describe('useStudio', () => {
       })),
     );
     await act(async () => {
-      await result.current.actions.exportWord();
-    });
-
-    expect(saved).toHaveLength(1);
-    expect(saved[0]!.name).toMatch(/\.docx$/);
-    expect(saved[0]!.name).toContain('Sara-Kadhim');
-    expect(saved[0]!.mimeType).toBe(
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    );
-    expect(saved[0]!.bytes.byteLength).toBeGreaterThan(1000);
-  });
-
-  it('exports a high-resolution image through the platform adapter', async () => {
-    const { platform, saved } = createPlatform();
-    const createImage = vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), extension: 'png' as const }));
-    const { result } = renderHook(() => useStudio({ platform, createImage }));
-    await waitFor(() => expect(result.current.state.busy).toBe(false));
-
-    act(() => result.current.actions.createReport());
-    await act(async () => {
       await result.current.actions.exportImage();
     });
 
     expect(createImage).toHaveBeenCalledTimes(1);
     expect(saved).toHaveLength(1);
     expect(saved[0]!.name).toMatch(/\.png$/);
+    expect(saved[0]!.name).toContain('Sara-Kadhim');
     expect(saved[0]!.mimeType).toBe('image/png');
+    // Exporting is one of the two save triggers: the record is already stored.
+    expect(result.current.state.dirty).toBe(false);
+    const [record] = await repo.listReports();
+    expect(record?.patient.name).toBe('Sara Kadhim');
   });
 
   it('creates a backup containing every report and restores it', async () => {
@@ -276,9 +253,13 @@ describe('useStudio', () => {
     expect(reloaded.result.current.state.settings.language).toBe('ar');
   });
 
-  it('prints the configured clinic identity in the Word export', async () => {
-    const { platform, saved } = createPlatform();
-    const { result } = renderHook(() => useStudio({ platform }));
+  it('carries the configured clinic identity into the exported page', async () => {
+    const { platform } = createPlatform();
+    const createImage = vi.fn(async (_report: EchoReport, _settings: AppSettings) => ({
+      bytes: new Uint8Array([1]),
+      extension: 'png' as const,
+    }));
+    const { result } = renderHook(() => useStudio({ platform, createImage }));
     await waitFor(() => expect(result.current.state.busy).toBe(false));
 
     await act(async () => {
@@ -296,28 +277,15 @@ describe('useStudio', () => {
     expect(stored['clinic']).toMatchObject({ doctorName: 'Dr. Hassan A. Ajeel' });
 
     act(() => result.current.actions.createReport());
-    act(() =>
-      result.current.actions.patchReport((current) => ({
-        ...current,
-        patient: { ...current.patient, name: 'Ahmad Ali' },
-      })),
-    );
     await act(async () => {
-      await result.current.actions.exportWord();
+      await result.current.actions.exportImage();
     });
 
-    expect(saved).toHaveLength(1);
-    const xml = strFromU8(unzipSync(saved[0]!.bytes)['word/document.xml']!);
-    expect(xml).toContain('Dr. Hassan A. Ajeel');
-    expect(xml).toContain('Echocardiography Study');
-    // A single page-relative image and no reflowable table or second paragraph.
-    expect(xml.match(/<w:p>/g)).toHaveLength(1);
-    expect(xml.match(/<wp:anchor /g)).toHaveLength(1);
-    expect(xml).toContain('<wp:wrapNone/>');
-    expect(xml).not.toContain('<w:tbl>');
-    expect(xml).toContain('w:w="11906" w:h="16838"');
-    expect(xml).toContain('cx="7560310" cy="10692130"');
-    expect(xml.match(/relativeFrom="page"/g)).toHaveLength(2);
+    // The same profile is handed to the page renderer for the export.
+    expect(createImage).toHaveBeenCalledTimes(1);
+    const [, settings] = createImage.mock.calls[0]!;
+    expect(settings.clinic.doctorName).toBe('Dr. Hassan A. Ajeel');
+    expect(settings.clinic.reportTitle).toBe('Echocardiography Study');
   });
 
   it('includes the clinic identity in backups and restores it', async () => {
@@ -386,32 +354,6 @@ describe('useStudio', () => {
 
     expect(result.current.state.toast?.tone).toBe('error');
     expect(result.current.state.reports).toHaveLength(1);
-  });
-
-  it('exports every stored report in one batch', async () => {
-    const { platform, batch } = createPlatform();
-    const { result } = renderHook(() => useStudio({ platform }));
-    await waitFor(() => expect(result.current.state.busy).toBe(false));
-
-    for (const name of ['One', 'Two', 'Three']) {
-      act(() => result.current.actions.createReport());
-      act(() =>
-        result.current.actions.patchReport((current) => ({
-          ...current,
-          patient: { ...current.patient, name },
-        })),
-      );
-      await act(async () => {
-        await result.current.actions.saveReport();
-      });
-    }
-
-    await act(async () => {
-      await result.current.actions.exportAllWord();
-    });
-
-    expect(batch).toHaveLength(3);
-    expect(batch.every((file) => file.path.endsWith('.docx'))).toBe(true);
   });
 
   it('loads previously stored reports on start-up', async () => {

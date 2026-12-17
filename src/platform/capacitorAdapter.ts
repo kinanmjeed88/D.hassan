@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { printPage } from '@/platform/browserAdapter';
 import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } from './types';
 
 const EXPORT_FOLDER = 'echo';
@@ -46,6 +47,12 @@ export class CapacitorAdapter implements PlatformAdapter {
 
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
     return this.writeExport(fileName, bytes);
+  }
+
+  async print(): Promise<void> {
+    // Android's WebView routes window.print() into the system print framework,
+    // which is where the printer list lives.
+    printPage();
   }
 
   private async writeExport(

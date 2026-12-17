@@ -33,11 +33,14 @@ export function escapeHtml(value: string): string {
 export function richTextToHtml(rich: RichText): string {
   return richTextRuns(rich)
     .map((run) => {
-      const text = escapeHtml(run.text);
       const styles: string[] = [];
       if (run.format.bold) styles.push('font-weight:700');
       if (run.format.underline) styles.push('text-decoration:underline');
       if (run.format.scale !== 1) styles.push(`font-size:${Math.round(run.format.scale * 100)}%`);
+      // Line breaks are <br> elements, never newline characters: a text node
+      // that ends in "\n" renders its break but leaves the caret visually
+      // stuck on the previous line — one Enter would do nothing.
+      const text = escapeHtml(run.text).replace(/\n/g, '<br>');
       return styles.length === 0 ? text : `<span style="${styles.join(';')}">${text}</span>`;
     })
     .join('');
@@ -83,9 +86,8 @@ function parseScale(value: string, basePx = 16): number | null {
 /**
  * Reads the editor's DOM back into the model.
  *
- * Newlines are literal characters in the editor (the surface is `pre-wrap`), so
- * a text node round-trips exactly; a stray `<br>` (some browsers insert one) is
- * still read as a paragraph break.
+ * Line breaks live in the DOM as `<br>` elements and come back as `\n`; a
+ * literal newline inside a text node (some IMEs produce one) reads the same.
  */
 export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FORMAT): RichText {
   let text = '';
@@ -129,15 +131,39 @@ export function selectionOffsets(root: HTMLElement): { start: number; end: numbe
 }
 
 /** Length of the text between the start of `root` and one boundary point. */
-function offsetOfPoint(root: HTMLElement, container: Node, offset: number): number {
-  const probe = document.createRange();
-  probe.selectNodeContents(root);
-  try {
-    probe.setEnd(container, offset);
-  } catch {
-    return 0;
-  }
-  return probe.toString().length;
+function offsetOfPoint(root: HTMLElement, container: Node, containerOffset: number): number {
+  let count = 0;
+  let stopped = false;
+
+  const measure = (node: Node): void => {
+    if (stopped) return;
+    if (node === container) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        count += containerOffset;
+      } else {
+        for (let index = 0; index < containerOffset && index < node.childNodes.length; index += 1) {
+          measure(node.childNodes[index]!);
+        }
+      }
+      stopped = true;
+      return;
+    }
+    if (node.nodeType === Node.TEXT_NODE) {
+      count += (node as Text).data.length;
+      return;
+    }
+    if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'BR') {
+      count += 1;
+      return;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      if (stopped) return;
+      measure(child);
+    }
+  };
+
+  measure(root);
+  return count;
 }
 
 /** Places the caret (or a selection) at character offsets inside `root`. */
@@ -154,30 +180,59 @@ export function setSelectionOffsets(root: HTMLElement, start: number, end: numbe
   selection.addRange(range);
 }
 
-function pointAtOffset(root: HTMLElement, offset: number): { node: Text; offset: number } | null {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+function pointAtOffset(root: HTMLElement, offset: number): { node: Node; offset: number } | null {
   let remaining = Math.max(0, offset);
-  let node = walker.nextNode();
-  let last: Text | null = null;
-  while (node) {
-    const text = node as Text;
-    last = text;
-    if (remaining <= text.data.length) return { node: text, offset: remaining };
-    remaining -= text.data.length;
-    node = walker.nextNode();
-  }
-  return last ? { node: last, offset: last.data.length } : null;
+  let last: { node: Node; offset: number } | null = null;
+
+  const walk = (node: Node): { node: Node; offset: number } | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node as Text;
+      if (remaining <= text.data.length) return { node: text, offset: remaining };
+      remaining -= text.data.length;
+      last = { node: text, offset: text.data.length };
+      return null;
+    }
+    if (node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'BR') {
+      const parent = node.parentNode;
+      if (!parent) return null;
+      const index = Array.prototype.indexOf.call(parent.childNodes, node);
+      if (remaining === 0) return { node: parent, offset: index };
+      remaining -= 1;
+      last = { node: parent, offset: index + 1 };
+      return null;
+    }
+    for (const child of Array.from(node.childNodes)) {
+      const hit = walk(child);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  return walk(root) ?? last;
 }
 
-/** Inserts plain text at the caret, replacing any selection. */
+/**
+ * Inserts plain text at the caret, replacing any selection.
+ *
+ * Line breaks become `<br>` elements (the only kind of break the caret can
+ * follow into a new line), and the inserted run always ends with an empty text
+ * node — the anchor the caret rests on after a trailing break.
+ */
 export function insertPlainText(value: string): void {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return;
   const range = selection.getRangeAt(0);
   range.deleteContents();
-  const node = document.createTextNode(value);
-  range.insertNode(node);
-  range.setStartAfter(node);
+  const fragment = document.createDocumentFragment();
+  const parts = value.split('\n');
+  parts.forEach((part, index) => {
+    if (index > 0) fragment.appendChild(document.createElement('br'));
+    if (part !== '') fragment.appendChild(document.createTextNode(part));
+  });
+  const anchor = document.createTextNode('');
+  fragment.appendChild(anchor);
+  range.insertNode(fragment);
+  range.setStart(anchor, 0);
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);

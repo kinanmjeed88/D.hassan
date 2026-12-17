@@ -2,9 +2,9 @@
   "name": "echo-report-studio",
   "productName": "Echo Report Studio",
   "version": "1.0.15",
-  "description": "Echocardiography report studio for Dr. Hassan Ali Ajeel — Android app + Windows desktop with filter-driven reporting, high-resolution image export, Word export, local archive and backup.",
+  "description": "Echocardiography report studio for Dr. Hassan Ali Ajeel Al-Jubouri — Android app + Windows desktop with filter-driven reporting, high-resolution image export, printing with automatic archiving, local archive and backup.",
   "author": {
-    "name": "Dr. Hassan Ali Ajeel",
+    "name": "Dr. Hassan Ali Ajeel Al-Jubouri",
     "email": "clinic@example.com"
   },
   "license": "UNLICENSED",
@@ -37,7 +37,6 @@
     "@capacitor/share": "7.0.4",
     "@capgo/capacitor-updater": "^8.0.1",
     "@echo-report/android-apk-installer": "file:plugins/android-apk-installer",
-    "docx": "9.16.2",
     "fflate": "0.8.4",
     "idb": "8.0.4",
     "react": "18.3.1",

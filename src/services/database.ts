@@ -1,8 +1,10 @@
 import { openDB, deleteDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { parseReport, type EchoReport } from '@/core/report';
+import type { LexiconEntry } from '@/core/lexicon';
 
 export const DATABASE_NAME = 'echo-report-studio';
-export const DATABASE_VERSION = 1;
+/** v2 adds the learned-word store (`lexicon`). */
+export const DATABASE_VERSION = 2;
 
 export interface SettingRecord {
   key: string;
@@ -23,6 +25,10 @@ interface StudioSchema extends DBSchema {
     key: string;
     value: SettingRecord;
   };
+  lexicon: {
+    key: string;
+    value: LexiconEntry;
+  };
 }
 
 export type StudioDatabase = IDBPDatabase<StudioSchema>;
@@ -42,6 +48,10 @@ export function openStudioDatabase(): Promise<StudioDatabase> {
       }
       if (!database.objectStoreNames.contains('settings')) {
         database.createObjectStore('settings', { keyPath: 'key' });
+      }
+      // v1 → v2: the learned-word store used by the narrative suggestions.
+      if (!database.objectStoreNames.contains('lexicon')) {
+        database.createObjectStore('lexicon', { keyPath: 'word' });
       }
     },
   });
@@ -124,6 +134,42 @@ export class SettingsRepository {
     const tx = db.transaction('settings', 'readwrite');
     await Promise.all([
       ...Object.entries(values).map(([key, value]) => tx.store.put({ key, value })),
+      tx.done,
+    ]);
+  }
+}
+
+/**
+ * Persistence for the learned word frequencies.
+ *
+ * Counts are additive: the editor reports only the words that were newly used
+ * and the repository merges them into the stored totals, so no caller can ever
+ * lose history by racing another write.
+ */
+export class LexiconRepository {
+  constructor(private readonly db: () => Promise<StudioDatabase> = openStudioDatabase) {}
+
+  async list(): Promise<LexiconEntry[]> {
+    const db = await this.db();
+    return db.getAll('lexicon');
+  }
+
+  /** Increments each word's usage (repeated entries count repeatedly). */
+  async record(words: readonly string[], now: number = Date.now()): Promise<void> {
+    if (words.length === 0) return;
+    const totals = new Map<string, number>();
+    for (const word of words) totals.set(word, (totals.get(word) ?? 0) + 1);
+    const db = await this.db();
+    const tx = db.transaction('lexicon', 'readwrite');
+    await Promise.all([
+      ...[...totals].map(async ([word, extra]) => {
+        const current = await tx.store.get(word);
+        await tx.store.put({
+          word,
+          count: (current?.count ?? 0) + extra,
+          lastUsed: Math.max(now, current?.lastUsed ?? 0),
+        });
+      }),
       tx.done,
     ]);
   }

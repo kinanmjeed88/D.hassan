@@ -161,7 +161,7 @@ textarea {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 1300;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
@@ -690,7 +690,7 @@ textarea {
 .action-bar {
   position: sticky;
   top: var(--shell-top);
-  z-index: 25;
+  z-index: 1300;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -731,6 +731,21 @@ textarea {
   min-width: 8px;
 }
 
+/* Download-arrow icon button (image export) — compact square slot. */
+.export-image-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+
+.export-image-button svg {
+  width: 19px;
+  height: 19px;
+}
+
 .save-state {
   display: inline-flex;
   align-items: center;
@@ -760,22 +775,13 @@ textarea {
 /* ---- layout ------------------------------------------------------- */
 .editor-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(380px, 620px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
-}
-
-/*
- * Presentation modes.
- *  - `mode-sheet`: the editable page alone.
- *  - `mode-form`: the labelled form beside the read-only page.
- */
-.editor-grid.mode-sheet {
-  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
 }
 
-.editor-grid.mode-sheet .editor-page {
+.editor-grid .editor-page {
   direction: ltr;
   aspect-ratio: 1387/1962;
   min-height: 0;
@@ -812,27 +818,6 @@ textarea {
     transform: none;
   }
 }
-.editor-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.editor-preview {
-  position: sticky;
-  top: calc(var(--shell-actions) + 14px);
-  min-width: 0;
-}
-
-.card {
-  background: var(--white);
-  border: 1px solid var(--ink-100);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 18px;
-}
-
 .card-title {
   margin: 0 0 14px;
   font-size: 11px;
@@ -858,26 +843,8 @@ textarea {
   font-size: 12px;
 }
 
-/* ---- patient form -------------------------------------------------- */
-.patient-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 13px;
-  /*
-   * The entry order of the printed sheet: every value is typed from the right.
-   * The rule follows the interface direction, so in the English UI the form is
-   * then filled from the right exactly as the page is.
-   */
-  direction: rtl;
-}
-
-input[dir='auto'],
-textarea[dir='auto'] {
+input[dir='auto'] {
   text-align: start;
-}
-
-.patient-form .form-field label {
-  text-align: right;
 }
 
 .form-field {
@@ -929,345 +896,6 @@ textarea[dir='auto'] {
   font-size: 11px;
   font-weight: 600;
   color: var(--danger-600);
-}
-
-/* ---- filter picker ------------------------------------------------- */
-.filter-picker {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-  gap: 10px;
-}
-
-.filter-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 13px 14px;
-  text-align: start;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink-200);
-  background: var(--white);
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.filter-card:hover {
-  border-color: var(--brand-400);
-  box-shadow: var(--shadow-sm);
-}
-
-.filter-card.is-selected {
-  border-color: var(--brand-500);
-  background: linear-gradient(180deg, var(--brand-50), #ffffff);
-  box-shadow:
-    0 0 0 1px var(--brand-500) inset,
-    var(--shadow-sm);
-}
-
-.filter-card.is-selected::after {
-  content: '✓';
-  position: absolute;
-  top: 10px;
-  inset-inline-end: 12px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--brand-600);
-}
-
-.filter-name {
-  font-weight: 700;
-  font-size: 13px;
-  color: var(--ink-900);
-  padding-inline-end: 16px;
-}
-
-.filter-desc {
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--ink-500);
-}
-
-.filter-meta {
-  margin-top: 2px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--brand-700);
-}
-
-.filter-active {
-  grid-column: 1 / -1;
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--ink-500);
-}
-
-.filter-compact .select {
-  width: 100%;
-}
-
-/* ---- parameters ---------------------------------------------------- */
-.parameter-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.parameter-group .group-title,
-.group-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 9px;
-  font-size: 10.5px;
-  font-weight: 750;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-400);
-}
-
-.parameter-group .group-title::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--ink-100);
-}
-
-.group-count {
-  font-size: 10px;
-  font-weight: 700;
-  background: var(--brand-50);
-  color: var(--brand-800);
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-
-.parameter-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.parameter-row {
-  display: grid;
-  grid-template-columns: minmax(190px, 1.35fr) minmax(170px, 1fr) minmax(120px, 0.75fr);
-  align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink-100);
-  background: var(--white);
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
-}
-
-.parameter-row:hover {
-  border-color: var(--ink-200);
-}
-
-.parameter-row.is-abnormal {
-  border-color: var(--danger-200);
-  background: linear-gradient(0deg, rgba(254, 242, 242, 0.75), rgba(254, 242, 242, 0.75));
-}
-
-.parameter-label {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.parameter-name {
-  font-weight: 650;
-  font-size: 13px;
-  color: var(--ink-900);
-}
-
-.parameter-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--ink-500);
-}
-
-.parameter-hint {
-  color: var(--ink-400);
-}
-
-.parameter-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.parameter-input-wrap {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--ink-200);
-  border-radius: var(--radius-sm);
-  background: var(--white);
-  overflow: hidden;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.parameter-input-wrap:focus-within {
-  border-color: var(--brand-400);
-  box-shadow: var(--ring);
-}
-
-.parameter-input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 11px;
-  border: none;
-  outline: none;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-.parameter-unit {
-  display: grid;
-  place-items: center;
-  align-self: stretch;
-  padding: 0 9px;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--ink-500);
-  background: var(--ink-50);
-  border-inline-start: 1px solid var(--ink-100);
-}
-
-.parameter-note {
-  height: 36px;
-  min-width: 0;
-  padding: 0 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--ink-200);
-  background: var(--white);
-  outline: none;
-  font-size: 12.5px;
-}
-
-.parameter-note:focus {
-  border-color: var(--brand-400);
-  box-shadow: var(--ring);
-}
-
-.severity-badge {
-  font-size: 9.5px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  padding: 4px 9px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.severity-normal {
-  background: var(--ok-50);
-  color: var(--ok-600);
-}
-
-.severity-low,
-.severity-mild,
-.severity-moderate {
-  background: var(--warn-50);
-  color: var(--warn-600);
-}
-
-.severity-severe,
-.severity-critical {
-  background: var(--danger-50);
-  color: var(--danger-600);
-}
-
-.severity-empty {
-  background: var(--ink-100);
-  color: var(--ink-400);
-}
-
-/* ---- text areas (form side) --------------------------------------- */
-.textarea {
-  width: 100%;
-  padding: 13px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--ink-200);
-  background: var(--white);
-  resize: vertical;
-  line-height: 1.6;
-  font-size: 13.5px;
-  outline: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.textarea:focus {
-  border-color: var(--brand-400);
-  box-shadow: var(--ring);
-}
-
-.section-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--ink-50);
-  border: 1px dashed var(--ink-200);
-  font-size: 12px;
-  color: var(--ink-500);
-}
-
-.section-tools strong {
-  color: var(--ink-700);
-  font-weight: 700;
-}
-
-/* ============================================================= preview */
-.preview {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  background: var(--white);
-  border: 1px solid var(--ink-100);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  max-height: calc(100vh - var(--shell-actions) - 44px - var(--safe-bottom));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.preview-page {
-  position: relative;
-  background: var(--white);
-  border: 1px solid var(--ink-200);
-  border-radius: var(--radius-xs);
-  box-shadow: var(--shadow-md);
-  overflow: hidden;
-  /* The sheet is always LTR: the document itself is not mirrored. */
-  direction: ltr;
-}
-
-.preview-page canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  touch-action: pan-y;
 }
 
 /* ============================================================ settings */
@@ -1511,7 +1139,7 @@ textarea[dir='auto'] {
   position: fixed;
   inset-inline-end: calc(22px + var(--safe-right));
   bottom: calc(22px + var(--safe-bottom));
-  z-index: 60;
+  z-index: 1400;
   max-width: min(480px, calc(100vw - 44px));
   padding: 13px 17px;
   border-radius: var(--radius);
@@ -1549,20 +1177,6 @@ textarea[dir='auto'] {
 }
 
 /* ========================================================= responsive */
-@media (max-width: 1240px) {
-  .editor-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .editor-preview {
-    position: static;
-  }
-
-  .preview {
-    max-height: none;
-  }
-}
-
 @media (max-width: 940px) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1597,11 +1211,6 @@ textarea[dir='auto'] {
     gap: 4px;
   }
 
-  .parameter-row {
-    grid-template-columns: 1fr;
-    gap: 9px;
-  }
-
   .action-bar {
     position: sticky;
     top: 0;
@@ -1611,10 +1220,19 @@ textarea[dir='auto'] {
 }
 
 @media print {
+  /*
+   * Print sends exactly one thing to the printer: the painted A4 page kept in
+   * `.print-sheet`. Everything else — chrome, toolbars, toasts — is
+   * removed so the paper copy is identical to the exported sheet.
+   */
   .topbar,
+  .searchbar,
   .action-bar,
-  .editor-form,
-  .toast {
+  .editor-grid,
+  .editor-float-stack,
+  .toast,
+  .update-overlay,
+  .empty-state {
     display: none !important;
   }
 
@@ -1622,20 +1240,28 @@ textarea[dir='auto'] {
     padding: 0;
   }
 
-  .editor-grid {
+  .editor {
     display: block;
+    margin: 0;
+    padding: 0;
   }
 
-  .sheet {
+  .print-sheet {
+    display: block !important;
+    width: 100%;
+  }
+
+  .print-sheet .sheet {
     border: none;
     box-shadow: none;
     max-height: none;
     overflow: visible;
+    width: 100%;
   }
 
-  .preview-page {
-    border: none;
-    box-shadow: none;
+  @page {
+    size: A4 portrait;
+    margin: 0;
   }
 }
 
@@ -1821,12 +1447,41 @@ textarea[dir='auto'] {
 .update-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 1500;
   display: grid;
   place-items: center;
   padding: 1rem;
   background: rgb(15 23 42 / 58%);
   backdrop-filter: blur(5px);
+}
+
+.notice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 45%);
+  backdrop-filter: blur(4px);
+}
+
+.notice-dialog {
+  width: min(100%, 24rem);
+  padding: 1.5rem;
+  border: 1px solid var(--border, #dbe4ed);
+  border-radius: 1rem;
+  background: var(--surface, #fff);
+  color: var(--text, #0f172a);
+  box-shadow: 0 24px 80px rgb(15 23 42 / 30%);
+  text-align: center;
+}
+
+.notice-message {
+  margin: 0 0 1rem;
+  font-size: 15px;
+  line-height: 1.6;
+  font-weight: 600;
 }
 
 .update-dialog {
@@ -1898,7 +1553,7 @@ textarea[dir='auto'] {
   pointer-events: none;
 }
 
-.rich-text-editor.is-page {
+.rich-text-editor {
   position: absolute;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1909,77 +1564,93 @@ textarea[dir='auto'] {
     box-shadow 0.12s ease;
 }
 
-.rich-text-editor.is-page::-webkit-scrollbar {
+.rich-text-editor::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
 
-.rich-text-editor.is-page:hover {
+.rich-text-editor:hover {
   background: rgba(20, 184, 166, 0.06);
 }
 
-.rich-text-editor.is-page:focus {
+.rich-text-editor:focus {
   background: rgba(20, 184, 166, 0.1);
   box-shadow: inset 0 0 0 2px rgba(13, 148, 136, 0.45);
 }
 
-.rich-text-editor.is-form {
-  min-height: 148px;
-  max-height: 340px;
-  overflow: auto;
-  padding: 13px 14px;
-  border: 1px solid var(--ink-200);
-  border-radius: var(--radius);
-  background: var(--white);
-  font-family: var(--font-ui);
-  font-size: 13.5px;
-  line-height: 1.6;
-  unicode-bidi: normal;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.rich-text-editor.is-form:focus {
-  border-color: var(--brand-400);
-  box-shadow: var(--ring);
-}
-
-.rich-text-editor.is-form:empty::before {
-  color: var(--ink-400);
-}
-
-/* Floating formatting toolbar (portal: never clipped, never scaled). */
-.format-toolbar {
+/* ============================================ floating editing bar (portal)
+ *
+ * The bar follows the section title being edited ("Report" / "Conclusion") and
+ * never scales with the page. Both rows are single-line, compact flex: every
+ * button owns its own cell, so no control can ever cover another — the dismiss
+ * ✕ included. The grip at the head drags the whole stack anywhere on screen;
+ * the suggestions strip scrolls sideways when the phone is narrow.
+ */
+.editor-float-stack {
   position: fixed;
   z-index: 1200;
   display: flex;
-  gap: 2px;
-  padding: 4px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  max-width: calc(100vw - 16px);
+}
+
+.format-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
   border: 1px solid var(--ink-200);
   border-radius: 11px;
   background: var(--white);
   box-shadow: var(--shadow-lg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.format-toolbar::-webkit-scrollbar {
+  height: 0;
 }
 
 .format-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 32px;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--ink-700);
   font-family: var(--font-doc);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   transition:
     background 0.12s ease,
     color 0.12s ease;
+}
+
+.format-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The drag grip: pick the whole stack up and park it elsewhere. */
+.format-button.is-drag {
+  flex-basis: 22px;
+  width: 22px;
+  color: var(--ink-400);
+  cursor: grab;
+  touch-action: none;
+}
+
+.format-button.is-drag:active {
+  cursor: grabbing;
 }
 
 .format-button:hover {
@@ -1999,4 +1670,78 @@ textarea[dir='auto'] {
 .format-button.is-clear {
   font-size: 12px;
   color: var(--ink-500);
+}
+
+.format-button.is-shrink .shrink-glyph {
+  font-size: 11px;
+}
+
+.format-button.is-dismiss {
+  color: var(--ink-500);
+}
+
+.format-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 20px;
+  margin: 0 2px;
+  background: var(--ink-100);
+}
+
+/* Learned-word suggestions: one scrollable row directly under the editing bar. */
+.suggestion-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--ink-200);
+  border-radius: 11px;
+  background: var(--white);
+  box-shadow: var(--shadow-lg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.suggestion-bar::-webkit-scrollbar {
+  height: 0;
+}
+
+.suggestion-chip {
+  max-width: 190px;
+  padding: 5px 11px;
+  border: 1px solid var(--ink-100);
+  border-radius: 999px;
+  background: var(--ink-50);
+  color: var(--ink-700);
+  font-family: var(--font-doc-ar);
+  font-size: 13px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.suggestion-chip:hover {
+  background: rgba(13, 148, 136, 0.12);
+  color: var(--brand-700);
+}
+
+.suggestion-chip:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 1px;
+}
+
+/* Invisible anchors over the printed section headings. */
+.sheet-title-anchor {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Print-only painted page; hidden until `window.print()` opens. */
+.print-sheet {
+  display: none;
 }

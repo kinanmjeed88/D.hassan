@@ -43,8 +43,8 @@ describe('folder and file naming', () => {
   });
 
   it('names files chronologically with a short id', () => {
-    const name = reportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'docx');
-    expect(name).toBe('2026-03-14_Ahmad-Ali_1a2b3c4d.docx');
+    const name = reportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'json');
+    expect(name).toBe('2026-03-14_Ahmad-Ali_1a2b3c4d.json');
   });
 
   it('handles missing names and dates without producing empty segments', () => {
@@ -63,15 +63,15 @@ describe('folder and file naming', () => {
 
 describe('exportFileName', () => {
   it('includes the patient name by default', () => {
-    const name = exportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'docx');
-    expect(name).toBe('2026-03-14_Ahmad-Ali_EchoReport_1a2b3c.docx');
+    const name = exportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'png');
+    expect(name).toBe('2026-03-14_Ahmad-Ali_EchoReport_1a2b3c.png');
   });
 
   it('omits the patient name when privacy is requested', () => {
-    const name = exportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'docx', {
+    const name = exportFileName(report({ name: 'Ahmad Ali', studyDate: '2026-03-14' }), 'png', {
       includePatientNameInFileName: false,
     });
-    expect(name).toBe('2026-03-14_EchoReport_1a2b3c.docx');
+    expect(name).toBe('2026-03-14_EchoReport_1a2b3c.png');
     expect(name).not.toContain('Ahmad');
   });
 

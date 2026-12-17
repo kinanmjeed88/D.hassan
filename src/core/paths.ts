@@ -29,14 +29,14 @@ export function reportFolderPath(report: EchoReport): string {
   return `${patient}/${year}/${month}`;
 }
 
-/** `2026-03-14_Ahmad-Ali_1a2b3c4d.docx` — date first so folders sort chronologically. */
-export function reportFileName(report: EchoReport, extension: 'docx' | 'png' | 'json'): string {
+/** `2026-03-14_Ahmad-Ali_1a2b3c4d.json` — date first so folders sort chronologically. */
+export function reportFileName(report: EchoReport, extension: 'png' | 'json'): string {
   const date = report.patient.studyDate || 'undated';
   const name = sanitiseSegment(report.patient.name, 'patient').replace(/\s+/g, '-');
   const shortId = report.id.replace(/-/g, '').slice(0, 8);
   return `${date}_${name}_${shortId}.${extension}`;
 }
 
-export function reportFilePath(report: EchoReport, extension: 'docx' | 'png' | 'json' = 'json'): string {
+export function reportFilePath(report: EchoReport, extension: 'png' | 'json' = 'json'): string {
   return `${reportFolderPath(report)}/${reportFileName(report, extension)}`;
 }

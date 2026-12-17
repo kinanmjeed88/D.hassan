@@ -2,15 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ArchiveView } from '@/ui/components/ArchiveView';
-import { FilterPicker } from '@/ui/components/FilterPicker';
-import { ParameterGrid } from '@/ui/components/ParameterGrid';
-import { PatientForm } from '@/ui/components/PatientForm';
 import { SettingsPanel } from '@/ui/components/SettingsPanel';
 import { buildPatientFolders } from '@/core/archive';
-import { createEmptyReport, withFilterFindings } from '@/core/report';
+import { createEmptyReport } from '@/core/report';
 import { DEFAULT_SETTINGS } from '@/core/settings';
-import { filterById } from '@/data/filters';
-import { fieldById } from '@/data/fields';
 import { deflateSync } from 'node:zlib';
 
 /**
@@ -58,137 +53,6 @@ const noopActions = {
   onNew: vi.fn(),
   onSelectPatient: vi.fn(),
 };
-
-describe('FilterPicker', () => {
-  it('lists every filter and reports the selection', async () => {
-    const onChange = vi.fn();
-    render(<FilterPicker value="adult-general" onChange={onChange} language="en" />);
-
-    const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(6);
-    expect(screen.getByRole('radio', { name: /Adult general/i })).toHaveAttribute('aria-checked', 'true');
-
-    await userEvent.click(screen.getByRole('radio', { name: /Heart failure/i }));
-    expect(onChange).toHaveBeenCalledWith('heart-failure');
-  });
-
-  it('renders Arabic filter names in Arabic', () => {
-    render(<FilterPicker value="adult-general" onChange={vi.fn()} language="ar" />);
-    expect(screen.getByText('فحص عام للبالغين')).toBeInTheDocument();
-  });
-
-  it('offers a compact select variant', () => {
-    const onChange = vi.fn();
-    render(<FilterPicker value="valvular" onChange={onChange} language="en" compact />);
-    const select = screen.getByRole('combobox');
-    expect(select).toHaveValue('valvular');
-    fireEvent.change(select, { target: { value: 'pediatric' } });
-    expect(onChange).toHaveBeenCalledWith('pediatric');
-  });
-});
-
-describe('PatientForm', () => {
-  it('shows values and emits changes', async () => {
-    const onChange = vi.fn();
-    render(
-      <PatientForm
-        patient={{ name: 'Ahmad', age: '54', referredBy: '', studyDate: '2026-03-14', fileNumber: '' }}
-        language="en"
-        errors={{}}
-        onChange={onChange}
-      />,
-    );
-    const nameInput = screen.getByLabelText('Patient name');
-    expect(nameInput).toHaveValue('Ahmad');
-    expect(nameInput).toHaveAttribute('autocomplete', 'off');
-    expect(nameInput).toHaveAttribute('autocorrect', 'off');
-    expect(nameInput).toHaveAttribute('autocapitalize', 'off');
-    expect(nameInput).toHaveAttribute('spellcheck', 'false');
-    expect(screen.getByLabelText('Age')).toHaveAttribute('autocorrect', 'off');
-    expect(screen.getByLabelText('Referring physician')).toHaveAttribute('autocomplete', 'off');
-    await userEvent.clear(nameInput);
-    await userEvent.type(nameInput, 'Sara');
-    expect(onChange).toHaveBeenCalled();
-  });
-
-  it('surfaces validation errors accessibly', () => {
-    render(
-      <PatientForm
-        patient={{ name: '', age: '200', referredBy: '', studyDate: '2026-03-14', fileNumber: '' }}
-        language="en"
-        errors={{ 'patient.name': 'patientNameRequired', 'patient.age': 'patientAgeInvalid' }}
-        onChange={vi.fn()}
-      />,
-    );
-    const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(2);
-    expect(screen.getByLabelText('Patient name')).toHaveAttribute('aria-invalid', 'true');
-  });
-});
-
-describe('ParameterGrid', () => {
-  const base = withFilterFindings(createEmptyReport(), 'adult-general');
-
-  it('renders one input per field with units', () => {
-    const fields = filterById('adult-general')
-      .fieldIds.map((id) => fieldById(id))
-      .filter((field): field is NonNullable<typeof field> => Boolean(field));
-    render(
-      <ParameterGrid report={base} fields={fields} language="en" onChange={vi.fn()} onNoteChange={vi.fn()} />,
-    );
-
-    // The <label> also carries range/hint text, so address inputs by their stable id.
-    expect(document.getElementById('field-lvef')).toBeInTheDocument();
-    expect(document.getElementById('field-lvedd')).toBeInTheDocument();
-    expect(screen.getAllByPlaceholderText('—').length).toBeGreaterThan(10);
-  });
-
-  it('emits numeric edits', async () => {
-    const onChange = vi.fn();
-    render(
-      <ParameterGrid
-        report={base}
-        fields={[fieldById('lvef')!]}
-        language="en"
-        onChange={onChange}
-        onNoteChange={vi.fn()}
-      />,
-    );
-    await userEvent.type(document.getElementById('field-lvef')!, '5');
-    expect(onChange).toHaveBeenCalled();
-  });
-
-  it('flags abnormal values and shows the severity label', () => {
-    const report = {
-      ...base,
-      findings: [{ fieldId: 'pasp', value: '70', note: '' }],
-    };
-    render(
-      <ParameterGrid
-        report={report}
-        fields={[fieldById('pasp')!]}
-        language="en"
-        onChange={vi.fn()}
-        onNoteChange={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/Severely abnormal/i)).toBeInTheDocument();
-    expect(document.getElementById('field-pasp')).toHaveAttribute('aria-invalid', 'true');
-  });
-
-  it('shows "not measured" for blank fields', () => {
-    render(
-      <ParameterGrid
-        report={base}
-        fields={[fieldById('lvef')!]}
-        language="en"
-        onChange={vi.fn()}
-        onNoteChange={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('Not measured')).toBeInTheDocument();
-  });
-});
 
 describe('ArchiveView', () => {
   const reports = [
@@ -286,7 +150,6 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
 
@@ -311,7 +174,6 @@ describe('SettingsPanel', () => {
         onChange={vi.fn()}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
         onCheckForUpdates={onCheckForUpdates}
       />,
     );
@@ -334,7 +196,6 @@ describe('SettingsPanel', () => {
         onChange={vi.fn()}
         onCreateBackup={onCreateBackup}
         onRestoreBackup={onRestoreBackup}
-        onExportAll={vi.fn()}
       />,
     );
     const group = screen.getByText('Backup').closest('section')!;
@@ -344,21 +205,23 @@ describe('SettingsPanel', () => {
     expect(onRestoreBackup).toHaveBeenCalled();
   });
 
-  it('hides batch export on Android', () => {
+  it('keeps only the file-name privacy toggle — saving is automatic now', () => {
     render(
       <SettingsPanel
         settings={DEFAULT_SETTINGS}
         language="en"
-        platformKind="android"
+        platformKind="desktop"
         appVersion="1.0.13"
         reportCount={1}
         busy={false}
         onChange={vi.fn()}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
+    expect(screen.getByText('Include patient name in file name')).toBeInTheDocument();
+    expect(screen.queryByText('Auto-save before export')).toBeNull();
+    expect(screen.queryByText('Remember last filter')).toBeNull();
     expect(screen.queryByRole('button', { name: /Export all/ })).toBeNull();
   });
 
@@ -375,13 +238,12 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
 
     const section = screen.getByText('Clinic identity').closest('section')!;
     const name = within(section).getByLabelText("Doctor's name");
-    expect(name).toHaveValue('حسن علي عجيل');
+    expect(name).toHaveValue('حسن علي عجيل الجبوري');
     expect(name).toHaveAttribute('autocomplete', 'off');
     expect(name).toHaveAttribute('autocorrect', 'off');
     expect(name).toHaveAttribute('autocapitalize', 'off');
@@ -406,7 +268,6 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
 
@@ -434,7 +295,6 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
     onChange.mockClear();
@@ -461,7 +321,6 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
     const section = screen.getByText('Clinic identity').closest('section')!;
@@ -491,12 +350,11 @@ describe('SettingsPanel', () => {
         onChange={onChange}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Restore signed wording' }));
     const patch = onChange.mock.calls.at(-1)![0] as { clinic: { doctorName: string } };
-    expect(patch.clinic.doctorName).toBe('حسن علي عجيل');
+    expect(patch.clinic.doctorName).toBe('حسن علي عجيل الجبوري');
   });
 
   it('shows the export scale as dpi', () => {
@@ -511,7 +369,6 @@ describe('SettingsPanel', () => {
         onChange={vi.fn()}
         onCreateBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
-        onExportAll={vi.fn()}
       />,
     );
     expect(screen.getByText('3× · 288 dpi')).toBeInTheDocument();

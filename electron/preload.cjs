@@ -31,13 +31,7 @@ contextBridge.exposeInMainWorld('echoBridge', {
 
   pickFile: (accept) => ipcRenderer.invoke('echo:pick-file', { accept: String(accept || '.zip') }),
 
-  saveBatch: (files) =>
-    ipcRenderer.invoke('echo:save-batch', {
-      files: (Array.isArray(files) ? files : []).map((file) => ({
-        path: String(file.path),
-        bytes: toBytes(file.bytes),
-      })),
-    }),
+  print: () => ipcRenderer.invoke('echo:print'),
 
   revealPath: (targetPath) => ipcRenderer.invoke('echo:reveal-path', { targetPath: String(targetPath) }),
 
