@@ -26,6 +26,13 @@ contextBridge.exposeInMainWorld('echoBridge', {
       mimeType: String(mimeType || 'application/octet-stream'),
     }),
 
+  saveToArchive: (fileName, data, mimeType) =>
+    ipcRenderer.invoke('echo:archive-file', {
+      fileName: String(fileName),
+      data: toBytes(data),
+      mimeType: String(mimeType || 'application/octet-stream'),
+    }),
+
   saveBackup: (fileName, data) =>
     ipcRenderer.invoke('echo:save-backup', { fileName: String(fileName), data: toBytes(data) }),
 

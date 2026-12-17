@@ -44,6 +44,12 @@ export class CapacitorAdapter implements PlatformAdapter {
     return this.writeExport(fileName, bytes, EXPORT_FOLDER);
   }
 
+  async saveToArchive(fileName: string, bytes: Uint8Array, _mimeType: string): Promise<SaveResult> {
+    // Android writes straight into Documents/echo — the archive folder — with
+    // no dialog, so "Print" needs no extra plumbing here.
+    return this.writeExport(fileName, bytes, EXPORT_FOLDER);
+  }
+
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {
     return this.writeExport(fileName, bytes);
   }

@@ -16,14 +16,44 @@ import {
   type HotspotKey,
   type ResizableBoxKey,
 } from '@/core/template/hotspots';
-import { ENTRY_SIZE_PT, RESIZE, TEMPLATE_WIDTH, printPixels } from '@/core/template/geometry';
+import {
+  ENTRY_SIZE_PT,
+  RESIZE,
+  SECTION_HEADINGS,
+  TEMPLATE_WIDTH,
+  printPixels,
+} from '@/core/template/geometry';
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
+import type { WordAssist } from '@/ui/hooks/useLexicon';
 import type { Language } from '@/ui/i18n';
 
 const EDITOR_FONT_PX = 16;
 export interface BoxHeights {
   readonly report: number;
   readonly conclusion: number;
+}
+
+/**
+ * Invisible anchor over a printed section heading ("Report" / "Conclusion").
+ *
+ * The floating editing bar aligns itself with this band, so it always sits at
+ * the level of the heading of the box being typed in — exactly where the eye
+ * reads the section — instead of wherever the box's top edge happens to be.
+ */
+function headingAnchorBox(key: 'report' | 'conclusion'): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const heading = SECTION_HEADINGS[key];
+  const size = printPixels(heading.baseSizePt);
+  return {
+    x: heading.x - 8,
+    y: heading.baseline - size * 1.25,
+    width: 520,
+    height: size * 1.7,
+  };
 }
 
 /** Sets the CSS custom properties every cell and text box is sized from. */
@@ -111,6 +141,8 @@ export interface EditableSheetProps {
   readonly onFindingChange: (fieldId: string, value: string) => void;
   /** Formatted narrative edits; scoped to the Report and Conclusion boxes. */
   readonly onNarrativeChange: (key: NarrativeKey, next: RichText) => void;
+  /** Learned-word suggestions for the two narrative editors. */
+  readonly wordAssist?: WordAssist;
 }
 
 /**
@@ -137,10 +169,13 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     onPatientChange,
     onFindingChange,
     onNarrativeChange,
+    wordAssist,
   } = props;
 
   const nameProps = usePatientName(report.patient.name);
   const frameRef = useRef<HTMLDivElement>(null);
+  const reportTitleRef = useRef<HTMLSpanElement | null>(null);
+  const conclusionTitleRef = useRef<HTMLSpanElement | null>(null);
   useSheetZoom(frameRef, report.id);
   // Scale the whole authoring surface, not individual controls. The wrapper
   // reserves only the displayed A4 area, including in RTL layouts.
@@ -301,12 +336,28 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           );
         })}
 
+        {/* Title-level anchors for the floating editing bars. */}
+        <span
+          ref={reportTitleRef}
+          className="sheet-title-anchor"
+          aria-hidden="true"
+          style={textStyle(headingAnchorBox('report'))}
+        />
+        <span
+          ref={conclusionTitleRef}
+          className="sheet-title-anchor"
+          aria-hidden="true"
+          style={textStyle(headingAnchorBox('conclusion'))}
+        />
+
         <RichTextEditor
           className="sheet-text"
           style={textStyle(hotspots.boxes.report)}
           variant="page"
           value={narrativeRichText(report, 'report')}
           language={language}
+          titleAnchorRef={reportTitleRef}
+          wordAssist={wordAssist}
           ariaLabel={language === 'ar' ? 'التقرير' : 'Report'}
           placeholder={language === 'ar' ? 'اكتب التقرير هنا…' : 'Type the report here…'}
           onChange={(next) => onNarrativeChange('report', next)}
@@ -318,6 +369,8 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           variant="page"
           value={narrativeRichText(report, 'conclusion')}
           language={language}
+          titleAnchorRef={conclusionTitleRef}
+          wordAssist={wordAssist}
           ariaLabel={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
           placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
           onChange={(next) => onNarrativeChange('conclusion', next)}

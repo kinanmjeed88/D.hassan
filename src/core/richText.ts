@@ -251,11 +251,26 @@ export function toggleUnderline(rich: RichText, start: number, end: number): Ric
   return applyFormat(rich, start, end, (format) => ({ ...format, underline }));
 }
 
-/** Cycles Normal → Large → Larger → Normal for the whole range. */
-export function cycleScale(rich: RichText, start: number, end: number): RichText {
+/**
+ * Grows the range to the next size step (Normal → Large → Larger).
+ *
+ * Stepping, not cycling: the toolbar offers separate enlarge and shrink
+ * buttons, so pressing "enlarge" at the largest size must simply stay there
+ * instead of jumping back to normal.
+ */
+export function growScale(rich: RichText, start: number, end: number): RichText {
   const current = maxScale(rich, start, end);
-  const largest = SIZE_STEPS[SIZE_STEPS.length - 1]!;
-  const next = current >= largest ? SIZE_STEPS[0]! : current <= 1 ? SIZE_STEPS[1]! : SIZE_STEPS[2]!;
+  const next = SIZE_STEPS.find((step) => step > current + 0.01) ?? SIZE_STEPS[SIZE_STEPS.length - 1]!;
+  if (next === current) return rich;
+  return applyFormat(rich, start, end, (format) => ({ ...format, scale: next }));
+}
+
+/** Shrinks the range to the previous size step (Larger → Large → Normal). */
+export function shrinkScale(rich: RichText, start: number, end: number): RichText {
+  const current = maxScale(rich, start, end);
+  const reversed = [...SIZE_STEPS].reverse();
+  const next = reversed.find((step) => step < current - 0.01) ?? SIZE_STEPS[0]!;
+  if (next === current) return rich;
   return applyFormat(rich, start, end, (format) => ({ ...format, scale: next }));
 }
 
@@ -319,7 +334,7 @@ export function reconcile(previous: RichText, nextText: string): RichText {
  * A formatting action, as offered by the toolbar. Formatting is limited to the
  * two narrative boxes, so this vocabulary is intentionally tiny.
  */
-export type FormatAction = 'bold' | 'underline' | 'size' | 'clear';
+export type FormatAction = 'bold' | 'underline' | 'grow' | 'shrink' | 'clear';
 
 /**
  * Applies a toolbar action to a selection.
@@ -340,13 +355,57 @@ export function applyFormatAction(
       return toggleBold(rich, range.start, range.end);
     case 'underline':
       return toggleUnderline(rich, range.start, range.end);
-    case 'size':
-      return cycleScale(rich, range.start, range.end);
+    case 'grow':
+      return growScale(rich, range.start, range.end);
+    case 'shrink':
+      return shrinkScale(rich, range.start, range.end);
     case 'clear':
       return clearFormat(rich, range.start, range.end);
     default:
       return rich;
   }
+}
+
+/**
+ * Capitalises the first letter of every line.
+ *
+ * Reports are dictated as sentences and every new line must open with a capital
+ * letter. Only Latin letters carry case, so the transform is a no-op for Arabic
+ * text; where it does apply (`a` → `A`) it is length-preserving, which keeps
+ * caret offsets and formatting spans valid while the clinician types.
+ *
+ * Leading spaces and tabs are skipped so an indented line is capitalised too.
+ */
+export function uppercaseLineStarts(text: string): string {
+  if (!/[a-z]/.test(text)) return text;
+  let result = '';
+  let atLineStart = true;
+  for (const char of text) {
+    if (char === '\n') {
+      atLineStart = true;
+      result += char;
+      continue;
+    }
+    if (atLineStart) {
+      if (char === ' ' || char === '\t') {
+        result += char;
+        continue;
+      }
+      atLineStart = false;
+      const upper = char.toUpperCase();
+      // Length-changing cases (e.g. ß → SS) are left alone: offsets must hold.
+      result += upper.length === 1 ? upper : char;
+      continue;
+    }
+    result += char;
+  }
+  return result;
+}
+
+/** Same transform for a rich value; spans stay valid (the length is unchanged). */
+export function normaliseLineStarts(rich: RichText): RichText {
+  const text = uppercaseLineStarts(rich.text);
+  return text === rich.text ? rich : { text, spans: rich.spans };
 }
 
 /** Contiguous runs covering the whole text, styles merged. */

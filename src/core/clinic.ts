@@ -41,12 +41,21 @@ export interface ClinicProfile {
  */
 export const DEFAULT_CLINIC_PROFILE: ClinicProfile = {
   doctorTitle: 'الدكتور',
-  doctorName: 'حسن علي عجيل',
+  doctorName: 'حسن علي عجيل الجبوري',
   specialty: 'اختصاص دقيق بأمراض القلب وقسطرة الشرايين',
   boardLine: 'F.I.B.M.S.(Cardiol.) - CABM(Med.) - M.B.Ch.B.',
   reportTitle: 'Echocardiography Report',
   logo: null,
 };
+
+/**
+ * The name printed before the surname was added.
+ *
+ * The signed wording gained "الجبوري"; any stored profile still carrying the
+ * short form is migrated to the complete name on load, so every report — old
+ * or new — prints the corrected signature without the clinician re-typing it.
+ */
+export const LEGACY_DOCTOR_NAME = 'حسن علي عجيل';
 
 /** Longest text field accepted for the identity block (printed, not stored raw). */
 export const CLINIC_TEXT_MAX = 120;
@@ -178,19 +187,25 @@ export function normaliseLogo(input: unknown): ClinicLogo | null {
  * Merges untrusted persisted values over the defaults.
  *
  * A missing/blank line falls back to the signed template's wording, so a report
- * can never be printed with an empty identity block.
+ * can never be printed with an empty identity block. The pre-surname name is
+ * migrated to the complete signed name for the same reason.
  */
 export function normaliseClinicProfile(input: unknown): ClinicProfile {
   if (typeof input !== 'object' || input === null) return { ...DEFAULT_CLINIC_PROFILE };
   const record = input as Record<string, unknown>;
   return {
     doctorTitle: text(record['doctorTitle'], DEFAULT_CLINIC_PROFILE.doctorTitle),
-    doctorName: text(record['doctorName'], DEFAULT_CLINIC_PROFILE.doctorName),
+    doctorName: migrateDoctorName(text(record['doctorName'], DEFAULT_CLINIC_PROFILE.doctorName)),
     specialty: text(record['specialty'], DEFAULT_CLINIC_PROFILE.specialty),
     boardLine: text(record['boardLine'], DEFAULT_CLINIC_PROFILE.boardLine),
     reportTitle: text(record['reportTitle'], DEFAULT_CLINIC_PROFILE.reportTitle),
     logo: normaliseLogo(record['logo']),
   };
+}
+
+/** Completes the signed name when a stored profile still holds the short form. */
+function migrateDoctorName(value: string): string {
+  return value === LEGACY_DOCTOR_NAME ? DEFAULT_CLINIC_PROFILE.doctorName : value;
 }
 
 /** Serialisable form for settings / backups. */

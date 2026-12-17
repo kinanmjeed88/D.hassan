@@ -1,7 +1,8 @@
 import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { narrativeRichText, setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
 import type { RichText } from '@/core/richText';
+import { useLexicon } from '@/ui/hooks/useLexicon';
 import { RichTextEditor } from '@/ui/components/RichTextEditor';
 import { buildPanel } from '@/core/panel';
 import { EDITOR_MODES, hasErrors, validatePatient, type EditorMode, type PatientInfo } from '@/core/report';
@@ -41,6 +42,10 @@ export function App(): JSX.Element {
   const language = state.settings.language;
   const rtl = isRtl(language);
   useArabicSelection();
+  // One shared, learned vocabulary for both narrative editors.
+  const wordAssist = useLexicon();
+  const reportTitleRef = useRef<HTMLDivElement | null>(null);
+  const conclusionTitleRef = useRef<HTMLDivElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
   const runtimeVersion = useRuntimeVersion(platform);
@@ -167,6 +172,21 @@ export function App(): JSX.Element {
     actions.closeReport();
     setView('archive');
   }, [actions, language, state.dirty]);
+
+  /**
+   * Print: the report and its file are archived automatically first
+   * ("press print → the file is saved"), then the A4 page goes to the
+   * system print dialog.
+   */
+  const handlePrint = useCallback(async () => {
+    const ready = await actions.printReport();
+    if (!ready) return;
+    try {
+      window.print?.();
+    } catch {
+      // A shell without a print dialog still keeps its archived copy.
+    }
+  }, [actions]);
 
   const handleFilterChange = useCallback(
     (filterId: ReferenceAlgorithm) => {
@@ -312,7 +332,7 @@ export function App(): JSX.Element {
               onMode={setMode}
               onSave={() => void actions.saveReport()}
               onExportImage={() => void actions.exportImage()}
-              onExportWord={() => void actions.exportWord()}
+              onPrint={() => void handlePrint()}
             />
 
             <div className={`editor-grid mode-${mode}`}>
@@ -328,6 +348,7 @@ export function App(): JSX.Element {
                     onPatientChange={updatePatient}
                     onFindingChange={updateFindingValue}
                     onNarrativeChange={updateNarrative}
+                    wordAssist={wordAssist}
                   />
                 </div>
               ) : null}
@@ -382,7 +403,7 @@ export function App(): JSX.Element {
                     </section>
 
                     <section className="card">
-                      <div className="card-title-row">
+                      <div className="card-title-row" ref={reportTitleRef}>
                         <h2 className="card-title">{t('narrative', language)}</h2>
                         <span className="muted">
                           {t('boxHeight', language)}: {boxHeights.report}px
@@ -393,6 +414,8 @@ export function App(): JSX.Element {
                         className="textarea"
                         value={narrativeRichText(report, 'report')}
                         language={language}
+                        titleAnchorRef={reportTitleRef}
+                        wordAssist={wordAssist}
                         ariaLabel={t('narrative', language)}
                         placeholder={
                           language === 'ar'
@@ -404,7 +427,7 @@ export function App(): JSX.Element {
                     </section>
 
                     <section className="card">
-                      <div className="card-title-row">
+                      <div className="card-title-row" ref={conclusionTitleRef}>
                         <h2 className="card-title">{t('conclusion', language)}</h2>
                         <span className="muted">
                           {t('boxHeight', language)}: {boxHeights.conclusion}px
@@ -415,6 +438,8 @@ export function App(): JSX.Element {
                         className="textarea"
                         value={narrativeRichText(report, 'conclusion')}
                         language={language}
+                        titleAnchorRef={conclusionTitleRef}
+                        wordAssist={wordAssist}
                         ariaLabel={t('conclusion', language)}
                         placeholder={language === 'ar' ? 'الاستنتاج النهائي…' : 'Final impression…'}
                         onChange={(next) => updateNarrative('conclusion', next)}
@@ -443,8 +468,17 @@ export function App(): JSX.Element {
               onMode={setMode}
               onSave={() => void actions.saveReport()}
               onExportImage={() => void actions.exportImage()}
-              onExportWord={() => void actions.exportWord()}
+              onPrint={() => void handlePrint()}
             />
+
+            {/*
+              Print layer: the fully painted A4 page, hidden on screen and the
+              only thing `window.print()` sends to the printer — identical to
+              the exported sheet in every mode.
+            */}
+            <div className="print-sheet" aria-hidden="true">
+              <SheetPreview report={report} boxHeights={boxHeights} clinic={state.settings.clinic} />
+            </div>
           </div>
         ) : null}
 
@@ -523,15 +557,15 @@ interface ActionBarProps {
   readonly onMode: (mode: EditorMode) => void;
   readonly onSave: () => void;
   readonly onExportImage: () => void;
-  readonly onExportWord: () => void;
+  readonly onPrint: () => void;
 }
 
 /**
  * The single row of actions.
  *
- * It is sticky (CSS `.action-bar`) so save and both exports stay on screen while
- * the clinician scrolls, and it is rendered again at the end of the page so the
- * same buttons are reachable without scrolling back up.
+ * It is sticky (CSS `.action-bar`) so save, download and print stay on screen
+ * while the clinician scrolls, and it is rendered again at the end of the page
+ * so the same buttons are reachable without scrolling back up.
  */
 function ActionBar(props: ActionBarProps): JSX.Element {
   const { language, mode, dirty, busy, blockers, imageScale } = props;
@@ -564,26 +598,29 @@ function ActionBar(props: ActionBarProps): JSX.Element {
       <button type="button" className="button small" onClick={props.onSave} disabled={busy || blockers}>
         {busy ? t('saving', language) : t('save', language)}
       </button>
+      {/* Download-arrow icon only: same export, no label. */}
       <button
         type="button"
-        className="button small"
+        className="button small icon-button export-image-button"
         onClick={props.onExportImage}
         disabled={busy || blockers}
+        aria-label={`${t('exportImage', language)} · ${imageScale}×`}
+        title={`${t('exportImage', language)} · ${imageScale}×`}
       >
-        {t('exportImage', language)} · {imageScale}×
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v10m0 0 4-4m-4 4-4-4" />
+          <path strokeLinecap="round" d="M5 17.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1.5" />
+        </svg>
       </button>
+      {/* Print: same primary slot the export used to own. */}
       <button
         type="button"
         className="button primary small"
-        title={
-          language === 'ar'
-            ? 'صفحة A4 ثابتة، عدّل التقرير داخل التطبيق قبل التصدير'
-            : 'Fixed A4 page. Edit the report in the app before export.'
-        }
-        onClick={props.onExportWord}
+        title={t('printHint', language)}
+        onClick={props.onPrint}
         disabled={busy || blockers}
       >
-        {t('exportWord', language)}
+        {t('print', language)}
       </button>
     </div>
   );
@@ -603,6 +640,7 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
     cancelled: { en: 'Cancelled', ar: 'تم الإلغاء' },
     exportSuccess: { en: 'Exported to', ar: 'تم التصدير إلى' },
     exportFailed: { en: 'Export failed', ar: 'فشل التصدير' },
+    printArchived: { en: 'File saved to', ar: 'تم حفظ الملف في' },
     backupSuccess: { en: 'Backup created at', ar: 'تم إنشاء النسخة في' },
     backupFailed: { en: 'Backup failed', ar: 'فشل النسخ الاحتياطي' },
     restoreSuccess: { en: 'Reports restored', ar: 'تمت الاستعادة' },

@@ -731,6 +731,21 @@ textarea {
   min-width: 8px;
 }
 
+/* Download-arrow icon button (image export) — compact square slot. */
+.export-image-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+
+.export-image-button svg {
+  width: 19px;
+  height: 19px;
+}
+
 .save-state {
   display: inline-flex;
   align-items: center;
@@ -1611,10 +1626,19 @@ textarea[dir='auto'] {
 }
 
 @media print {
+  /*
+   * Print sends exactly one thing to the printer: the painted A4 page kept in
+   * `.print-sheet`. Everything else — chrome, forms, toolbars, toasts — is
+   * removed so the paper copy is identical to the exported sheet.
+   */
   .topbar,
+  .searchbar,
   .action-bar,
-  .editor-form,
-  .toast {
+  .editor-grid,
+  .editor-float-stack,
+  .toast,
+  .update-overlay,
+  .empty-state {
     display: none !important;
   }
 
@@ -1622,20 +1646,28 @@ textarea[dir='auto'] {
     padding: 0;
   }
 
-  .editor-grid {
+  .editor {
     display: block;
+    margin: 0;
+    padding: 0;
   }
 
-  .sheet {
+  .print-sheet {
+    display: block !important;
+    width: 100%;
+  }
+
+  .print-sheet .sheet {
     border: none;
     box-shadow: none;
     max-height: none;
     overflow: visible;
+    width: 100%;
   }
 
-  .preview-page {
-    border: none;
-    box-shadow: none;
+  @page {
+    size: A4 portrait;
+    margin: 0;
   }
 }
 
@@ -1949,11 +1981,27 @@ textarea[dir='auto'] {
   color: var(--ink-400);
 }
 
-/* Floating formatting toolbar (portal: never clipped, never scaled). */
-.format-toolbar {
+/* ============================================ floating editing bar (portal)
+ *
+ * The bar follows the section title being edited ("Report" / "Conclusion") and
+ * never scales with the page. Its rows are fixed-slot flex: every button owns
+ * its own cell, so no control (the shrink button included) can ever cover the
+ * dismiss ✕ — and the measured width keeps the whole stack on screen.
+ */
+.editor-float-stack {
   position: fixed;
   z-index: 1200;
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  max-width: calc(100vw - 16px);
+}
+
+.format-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 2px;
   padding: 4px;
   border: 1px solid var(--ink-200);
@@ -1966,7 +2014,8 @@ textarea[dir='auto'] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
+  flex: 0 0 38px;
+  width: 38px;
   height: 32px;
   padding: 0;
   border: none;
@@ -1980,6 +2029,11 @@ textarea[dir='auto'] {
   transition:
     background 0.12s ease,
     color 0.12s ease;
+}
+
+.format-button svg {
+  width: 17px;
+  height: 17px;
 }
 
 .format-button:hover {
@@ -1999,4 +2053,72 @@ textarea[dir='auto'] {
 .format-button.is-clear {
   font-size: 12px;
   color: var(--ink-500);
+}
+
+.format-button.is-shrink .shrink-glyph {
+  font-size: 11px;
+}
+
+.format-button.is-dismiss {
+  color: var(--ink-500);
+}
+
+.format-divider {
+  flex: 0 0 1px;
+  width: 1px;
+  height: 22px;
+  margin: 0 3px;
+  background: var(--ink-100);
+}
+
+/* Learned-word suggestions: one row directly under the editing bar. */
+.suggestion-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--ink-200);
+  border-radius: 11px;
+  background: var(--white);
+  box-shadow: var(--shadow-lg);
+}
+
+.suggestion-chip {
+  max-width: 190px;
+  padding: 5px 11px;
+  border: 1px solid var(--ink-100);
+  border-radius: 999px;
+  background: var(--ink-50);
+  color: var(--ink-700);
+  font-family: var(--font-doc-ar);
+  font-size: 13px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.suggestion-chip:hover {
+  background: rgba(13, 148, 136, 0.12);
+  color: var(--brand-700);
+}
+
+.suggestion-chip:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 1px;
+}
+
+/* Invisible anchors over the printed section headings. */
+.sheet-title-anchor {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Print-only painted page; hidden until `window.print()` opens. */
+.print-sheet {
+  display: none;
 }

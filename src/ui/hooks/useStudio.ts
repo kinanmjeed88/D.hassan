@@ -12,6 +12,8 @@ import type { PlatformAdapter } from '@/platform/types';
 
 export const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
 
+const DOCX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 export interface StudioReadyState {
   readonly status: 'ready';
   readonly reports: readonly EchoReport[];
@@ -45,6 +47,8 @@ export interface StudioActions {
   updateSettings(patch: Partial<AppSettings>): Promise<void>;
   exportWord(report?: EchoReport): Promise<void>;
   exportImage(report?: EchoReport): Promise<void>;
+  /** Saves the report and its file to the archive, then reports print-readiness. */
+  printReport(report?: EchoReport): Promise<boolean>;
   createBackup(): Promise<void>;
   restoreBackup(): Promise<void>;
   exportAllWord(): Promise<void>;
@@ -160,13 +164,14 @@ export function useStudio(options: UseStudioOptions): Studio {
 
   // -------------------------------------------------------------------- actions
   const createReport = useCallback(() => {
+    // The referring physician stays empty: it is the clinician's decision who
+    // referred this patient, never a pre-filled default.
     const base = createEmptyReport(now());
-    base.patient.referredBy = settings.clinic.doctorName;
     const filterId =
       settings.rememberLastFilter && settings.lastFilterId ? settings.lastFilterId : base.filterId;
     const seeded = withFilterFindings(base, filterId as ReferenceAlgorithm);
     setDraft({ report: seeded, dirty: true });
-  }, [now, settings.clinic.doctorName, settings.lastFilterId, settings.rememberLastFilter]);
+  }, [now, settings.lastFilterId, settings.rememberLastFilter]);
 
   const openReport = useCallback(
     (id: string) => {
@@ -298,12 +303,7 @@ export function useStudio(options: UseStudioOptions): Studio {
           platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
           platform.kind === 'android',
         );
-        const result = await platform.saveExport(
-          fileName,
-          bytes,
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          settings.clinic.doctorName,
-        );
+        const result = await platform.saveExport(fileName, bytes, DOCX_MIME_TYPE, settings.clinic.doctorName);
         if (settings.autoSaveOnExport && saved !== report)
           setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
         notify('success', `exportSuccess ${result.location}/${fileName}`);
@@ -344,6 +344,45 @@ export function useStudio(options: UseStudioOptions): Studio {
       }
     },
     [activeReport, createImage, ensureSaved, notify, platform, settings],
+  );
+
+  /**
+   * "Print": everything is archived automatically, then the page is ready to print.
+   *
+   * The report record is saved into the archive and the generated file is
+   * written to the platform's archive folder without any dialog — exactly the
+   * "press print, the file is saved automatically" contract. Resolves `true`
+   * when the caller may open the print dialog.
+   */
+  const printReport = useCallback(
+    async (target?: EchoReport): Promise<boolean> => {
+      const report = target ?? activeReport;
+      if (!report) return false;
+      setBusy(true);
+      try {
+        const saved = await ensureSaved(report);
+        const bytes = await createDocx(saved, settings);
+        const fileName = exportFileName(
+          saved,
+          'docx',
+          platform.kind === 'android' ? { ...settings, includePatientNameInFileName: true } : settings,
+          platform.kind === 'android',
+        );
+        const result = await platform.saveToArchive(fileName, bytes, DOCX_MIME_TYPE);
+        // Printing always archives: the draft is clean whether or not the
+        // clinician configured auto-save for the explicit export flow.
+        if (saved !== report)
+          setDraft((current) => (current.report === report ? { report: saved, dirty: false } : current));
+        notify('success', `printArchived ${result.location}/${fileName}`);
+        return true;
+      } catch (error) {
+        notify('error', `exportFailed: ${message(error)}`);
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [activeReport, createDocx, ensureSaved, notify, platform, settings],
   );
 
   const exportAllWord = useCallback(async () => {
@@ -443,6 +482,7 @@ export function useStudio(options: UseStudioOptions): Studio {
       updateSettings,
       exportWord,
       exportImage,
+      printReport,
       createBackup,
       restoreBackup,
       exportAllWord,

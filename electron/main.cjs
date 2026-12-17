@@ -139,6 +139,16 @@ ipcMain.handle('echo:save-export', async (_event, { fileName, data, mimeType }) 
   return { location: path.dirname(filePath), path: filePath };
 });
 
+// "Print" archives its copy automatically: no save dialog, the file lands in
+// the app's report folder (`Documents/Echo Report Studio`) like every export.
+ipcMain.handle('echo:archive-file', async (_event, { fileName, data }) => {
+  const root = await ensureDir(exportsRoot());
+  const filePath = path.join(root, safeRelativePath(fileName));
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  await fs.writeFile(filePath, Buffer.from(data));
+  return { location: path.dirname(filePath), path: filePath };
+});
+
 ipcMain.handle('echo:save-backup', async (_event, { fileName, data }) => {
   const root = await ensureDir(path.join(exportsRoot(), 'Backups'));
   const defaultPath = path.join(root, safeRelativePath(fileName));

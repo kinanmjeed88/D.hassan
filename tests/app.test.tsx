@@ -32,6 +32,10 @@ function installPlatform(): { exported: Uint8Array[] } {
       exported.push(bytes);
       return { location: 'Downloads' };
     }),
+    saveToArchive: vi.fn(async (_name: string, bytes: Uint8Array) => {
+      exported.push(bytes);
+      return { location: 'Archive' };
+    }),
     saveBackup: vi.fn(async () => ({ location: 'Downloads' })),
     pickFile: vi.fn(async () => null),
   };
@@ -109,15 +113,13 @@ describe('App', () => {
       screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
     );
 
-    const exportWords = await screen.findAllByRole('button', { name: 'Export Word' });
-    expect(exportWords).toHaveLength(2);
-    for (const button of exportWords) expect(button).toBeDisabled();
+    const prints = await screen.findAllByRole('button', { name: 'Print' });
+    expect(prints).toHaveLength(2);
+    for (const button of prints) expect(button).toBeDisabled();
 
     await fillPatientName('Sara');
     await waitFor(() =>
-      screen
-        .getAllByRole('button', { name: 'Export Word' })
-        .forEach((button) => expect(button).toBeEnabled()),
+      screen.getAllByRole('button', { name: 'Print' }).forEach((button) => expect(button).toBeEnabled()),
     );
   });
 
@@ -134,7 +136,7 @@ describe('App', () => {
     for (const toolbar of toolbars) {
       // One line: every action button lives in the same row element.
       expect(within(toolbar).getByRole('button', { name: 'Save' })).toBeInTheDocument();
-      expect(within(toolbar).getByRole('button', { name: 'Export Word' })).toBeInTheDocument();
+      expect(within(toolbar).getByRole('button', { name: 'Print' })).toBeInTheDocument();
       expect(within(toolbar).getAllByRole('button', { name: /Export image/ })).toHaveLength(1);
     }
   });
@@ -147,7 +149,9 @@ describe('App', () => {
     );
 
     expect(screen.queryByRole('radio', { name: 'Page image' })).toBeNull();
-    expect(screen.queryByTestId('sheet-image')).toBeNull();
+    // No read-only preview inside the editing grid — the page itself is the
+    // editor (a hidden painted copy exists only for the printer).
+    expect(document.querySelector('.editor-grid [data-testid="sheet-image"]')).toBeNull();
     for (const radio of await screen.findAllByRole('radio', { name: 'Fill on page' }))
       expect(radio).toHaveAttribute('aria-checked', 'true');
     await waitFor(() => expect(screen.getAllByRole('separator')).toHaveLength(2));
@@ -158,8 +162,9 @@ describe('App', () => {
     const name = screen.getByLabelText('Patient name', { selector: '.sheet-cell' });
     await userEvent.type(name, 'أحمد علي');
     await userEvent.type(screen.getByLabelText('Age'), '٥٤');
+    // The referring physician is never pre-filled: it starts empty.
     const doctor = screen.getByLabelText('Referring physician');
-    expect(doctor).toHaveValue('حسن علي عجيل');
+    expect(doctor).toHaveValue('');
     await userEvent.clear(doctor);
     await userEvent.type(doctor, 'Dr Ali');
     const date = (screen.getByLabelText('Study date') as HTMLInputElement).value;

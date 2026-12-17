@@ -47,7 +47,7 @@ describe('narrative formatting', () => {
 
   it('formats the conclusion independently of the report', () => {
     const source = report();
-    const next = applyNarrativeAction(source, 'conclusion', { start: 0, end: 9 }, 'size');
+    const next = applyNarrativeAction(source, 'conclusion', { start: 0, end: 9 }, 'grow');
     expect(narrativeRangeFormat(next, 'conclusion', 0, 9).scale).toBe(1.3);
     expect(narrativeFormatting(next).report).toEqual([]);
     expect(narrativeRichText(next, 'report').spans).toEqual([]);
@@ -99,7 +99,7 @@ describe('narrative persistence', () => {
       applyNarrativeAction(report(), 'report', { start: 0, end: 6 }, 'bold'),
       'conclusion',
       { start: 0, end: 9 },
-      'size',
+      'grow',
     );
     const stored = JSON.parse(JSON.stringify(source));
     const loaded = parseReport(stored);

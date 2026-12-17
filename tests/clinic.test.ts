@@ -121,6 +121,15 @@ describe('clinic profile', () => {
     expect(isDefaultClinicProfile(normaliseClinicProfile({ doctorName: 'Other' }))).toBe(false);
   });
 
+  it('completes the signed name when a stored profile still holds the short form', () => {
+    // "حسن علي عجيل" predates the surname: it must migrate to the signed name.
+    const migrated = normaliseClinicProfile({ doctorName: 'حسن علي عجيل' });
+    expect(migrated.doctorName).toBe(DEFAULT_CLINIC_PROFILE.doctorName);
+    expect(migrated.doctorName).toBe('حسن علي عجيل الجبوري');
+    // A customised name is never touched.
+    expect(normaliseClinicProfile({ doctorName: 'Dr. Custom' }).doctorName).toBe('Dr. Custom');
+  });
+
   it('keeps the logo out of the equality check', () => {
     const withLogo = normaliseClinicProfile({
       logo: { mimeType: 'image/png', data: 'AAAA', width: 64, height: 64 },

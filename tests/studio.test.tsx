@@ -10,6 +10,7 @@ import { strFromU8, unzipSync } from 'fflate';
 /** In-memory platform double that records everything the app persists. */
 function createPlatform() {
   const saved: { name: string; bytes: Uint8Array; mimeType: string }[] = [];
+  const archived: { name: string; bytes: Uint8Array; mimeType: string }[] = [];
   const backups: { name: string; bytes: Uint8Array }[] = [];
   const batch: { path: string; bytes: Uint8Array }[] = [];
   let pickedFile: { name: string; bytes: Uint8Array } | null = null;
@@ -19,6 +20,10 @@ function createPlatform() {
     saveExport: vi.fn(async (name: string, bytes: Uint8Array, mimeType: string) => {
       saved.push({ name, bytes, mimeType });
       return { location: 'C:/Docs' };
+    }),
+    saveToArchive: vi.fn(async (name: string, bytes: Uint8Array, mimeType: string) => {
+      archived.push({ name, bytes, mimeType });
+      return { location: 'C:/Docs/Archive' };
     }),
     saveBackup: vi.fn(async (name: string, bytes: Uint8Array) => {
       backups.push({ name, bytes });
@@ -34,6 +39,7 @@ function createPlatform() {
   return {
     platform,
     saved,
+    archived,
     backups,
     batch,
     setPickedFile(file: { name: string; bytes: Uint8Array } | null) {
@@ -67,7 +73,38 @@ describe('useStudio', () => {
     expect(report).not.toBeNull();
     expect(report!.filterId).toBe('adult-general');
     expect(report!.findings.length).toBeGreaterThan(20);
+    // The referring physician is the clinician's call: the field starts empty.
+    expect(report!.patient.referredBy).toBe('');
     expect(result.current.state.dirty).toBe(true);
+  });
+
+  it('prints by archiving the report and its file automatically', async () => {
+    const { platform, archived } = createPlatform();
+    const repo = new ReportRepository();
+    const { result } = renderHook(() => useStudio({ platform, reportRepository: repo }));
+    await waitFor(() => expect(result.current.state.busy).toBe(false));
+
+    act(() => result.current.actions.createReport());
+    act(() =>
+      result.current.actions.patchReport((current) => ({
+        ...current,
+        patient: { ...current.patient, name: 'Sara Kadhim', age: '33' },
+      })),
+    );
+    let ready = false;
+    await act(async () => {
+      ready = await result.current.actions.printReport();
+    });
+
+    expect(ready).toBe(true);
+    // The file lands in the archive folder without prompting…
+    expect(archived).toHaveLength(1);
+    expect(archived[0]!.name).toMatch(/\.docx$/);
+    expect(archived[0]!.bytes.byteLength).toBeGreaterThan(1000);
+    // …and the record itself is already in the archive.
+    expect(result.current.state.dirty).toBe(false);
+    const [saved] = await repo.listReports();
+    expect(saved?.patient.name).toBe('Sara Kadhim');
   });
 
   it('does not replace the last Arabic name with an earlier save snapshot', async () => {

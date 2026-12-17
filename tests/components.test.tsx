@@ -381,7 +381,7 @@ describe('SettingsPanel', () => {
 
     const section = screen.getByText('Clinic identity').closest('section')!;
     const name = within(section).getByLabelText("Doctor's name");
-    expect(name).toHaveValue('حسن علي عجيل');
+    expect(name).toHaveValue('حسن علي عجيل الجبوري');
     expect(name).toHaveAttribute('autocomplete', 'off');
     expect(name).toHaveAttribute('autocorrect', 'off');
     expect(name).toHaveAttribute('autocapitalize', 'off');
@@ -496,7 +496,7 @@ describe('SettingsPanel', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Restore signed wording' }));
     const patch = onChange.mock.calls.at(-1)![0] as { clinic: { doctorName: string } };
-    expect(patch.clinic.doctorName).toBe('حسن علي عجيل');
+    expect(patch.clinic.doctorName).toBe('حسن علي عجيل الجبوري');
   });
 
   it('shows the export scale as dpi', () => {

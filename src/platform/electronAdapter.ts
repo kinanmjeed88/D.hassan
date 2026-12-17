@@ -4,6 +4,7 @@ import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } 
 export interface EchoBridge {
   readonly platform: 'desktop';
   saveExport(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
+  saveToArchive(fileName: string, data: Uint8Array, mimeType: string): Promise<SaveResult>;
   saveBackup(fileName: string, data: Uint8Array): Promise<SaveResult>;
   pickFile(accept: string): Promise<SavedFile | null>;
   saveBatch(files: readonly { path: string; bytes: Uint8Array }[]): Promise<number | null>;
@@ -45,6 +46,10 @@ export class ElectronAdapter implements PlatformAdapter {
 
   async saveExport(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult> {
     return this.guard(() => this.bridge.saveExport(fileName, bytes, mimeType));
+  }
+
+  async saveToArchive(fileName: string, bytes: Uint8Array, mimeType: string): Promise<SaveResult> {
+    return this.guard(() => this.bridge.saveToArchive(fileName, bytes, mimeType));
   }
 
   async saveBackup(fileName: string, bytes: Uint8Array): Promise<SaveResult> {

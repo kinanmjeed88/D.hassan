@@ -9,7 +9,7 @@ type Dictionary = Record<string, { en: string; ar: string }>;
  */
 export const STRINGS: Dictionary = {
   appName: { en: 'Echo Report Studio', ar: 'استوديو تقارير الإيكو' },
-  doctorName: { en: 'Dr. Hassan Ali Ajeel', ar: 'الدكتور حسن علي عجيل' },
+  doctorName: { en: 'Dr. Hassan Ali Ajeel Al-Jubouri', ar: 'الدكتور حسن علي عجيل الجبوري' },
   specialty: { en: 'Consultant Interventional Cardiology', ar: 'اختصاص دقيق بأمراض القلب وقسطرة الشرايين' },
   newReport: { en: 'New report', ar: 'تقرير جديد' },
   archive: { en: 'Archive', ar: 'الأرشيف' },
@@ -26,7 +26,11 @@ export const STRINGS: Dictionary = {
   parameters: { en: 'Parameter values', ar: 'قيم القياسات' },
   narrative: { en: 'Report', ar: 'التقرير' },
   conclusion: { en: 'Conclusion', ar: 'الاستنتاج' },
-  exportWord: { en: 'Export Word', ar: 'تصدير Word' },
+  print: { en: 'Print', ar: 'طباعة' },
+  printHint: {
+    en: 'Saves the file to the archive automatically, then opens printing.',
+    ar: 'يحفظ الملف تلقائياً في الأرشيف ثم يفتح الطباعة.',
+  },
   exportImage: { en: 'Export image', ar: 'تصدير صورة' },
   save: { en: 'Save', ar: 'حفظ' },
   saved: { en: 'Saved', ar: 'تم الحفظ' },
@@ -106,7 +110,13 @@ export const STRINGS: Dictionary = {
   formatBold: { en: 'Bold (Ctrl+B)', ar: 'غامق (Ctrl+B)' },
   formatUnderline: { en: 'Underline (Ctrl+U)', ar: 'تحته خط (Ctrl+U)' },
   formatEnlarge: { en: 'Enlarge selected text', ar: 'تكبير النص المحدد' },
+  formatShrink: { en: 'Shrink selected text', ar: 'تصغير النص المحدد' },
   formatClear: { en: 'Clear formatting', ar: 'إزالة التنسيق' },
+  formatCut: { en: 'Cut (Ctrl+X)', ar: 'قص (Ctrl+X)' },
+  formatCopy: { en: 'Copy (Ctrl+C)', ar: 'نسخ (Ctrl+C)' },
+  formatPaste: { en: 'Paste (Ctrl+V)', ar: 'لصق (Ctrl+V)' },
+  formatDismiss: { en: 'Hide the editing bar', ar: 'إخفاء شريط التحرير' },
+  suggestions: { en: 'Word suggestions', ar: 'اقتراحات الكلمات' },
   selectToFormat: {
     en: 'Select a word or a sentence, then use the formatting buttons.',
     ar: 'حدّد كلمة أو جملة ثم استخدم أزرار التنسيق.',

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { FormatToolbar, RichTextEditor } from '@/ui/components/RichTextEditor';
 import {
   escapeHtml,
@@ -159,6 +159,73 @@ describe('rich text editor', () => {
     expect(clipboardData.getData).toHaveBeenCalledWith('text/plain');
     expect(lastRich(onChange).text).toBe('Report<b style="color:red">bold</b>');
     expect(editor.querySelector('b')).toBeNull();
+  });
+
+  it('opens every new line with a capital letter while typing', () => {
+    const { editor, onChange } = renderEditor(richTextOf(''));
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('normal lv size'));
+    fireEvent.input(editor);
+    expect(lastRich(onChange).text).toBe('Normal lv size');
+
+    editor.append(document.createTextNode('\nand mild mr'));
+    fireEvent.input(editor);
+    expect(lastRich(onChange).text).toBe('Normal lv size\nAnd mild mr');
+    expect(editor.textContent).toBe('Normal lv size\nAnd mild mr');
+  });
+
+  it('offers learned words after three letters and inserts the chosen one', () => {
+    const suggest = vi.fn((prefix: string) =>
+      prefix === 'regu'
+        ? [
+            { word: 'regurgitation', count: 4 },
+            { word: 'regurgitant', count: 2 },
+          ]
+        : [],
+    );
+    const record = vi.fn();
+    const view = render(
+      <RichTextEditor
+        value={richTextOf('')}
+        language="en"
+        placeholder="Report findings"
+        ariaLabel="Report"
+        variant="form"
+        wordAssist={{ suggest, record }}
+        onChange={vi.fn()}
+      />,
+    );
+    const editor = screen.getByLabelText('Report');
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('mild regu'));
+    fireEvent.input(editor);
+    select(editor, 9, 9);
+
+    // The bar sits under the editing bar as a list of tappable words.
+    const bar = screen.getByRole('listbox', { name: 'Word suggestions' });
+    const words = within(bar).getAllByRole('option');
+    expect(words.map((option) => option.textContent)).toEqual(['regurgitation', 'regurgitant']);
+
+    fireEvent.click(words[0]!);
+    // The suggestion replaces the fragment under the caret; the line-start
+    // capitalisation has already opened the sentence.
+    expect(editor.textContent).toBe('Mild regurgitation');
+    // Learning counts the completed word once, never the fragment being typed.
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(['mild']);
+    view.unmount();
+  });
+
+  it('keeps cut, copy, paste and both size steps in the editing bar', () => {
+    const { editor } = renderEditor(richTextOf('Severe mitral regurgitation'));
+    fireEvent.focus(editor);
+    expect(screen.getByRole('button', { name: 'Cut (Ctrl+X)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy (Ctrl+C)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Paste (Ctrl+V)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Shrink selected text' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enlarge selected text' })).toBeInTheDocument();
+    // The dismiss ✕ always keeps its own slot at the end of the bar.
+    expect(screen.getByRole('button', { name: 'Hide the editing bar' })).toBeInTheDocument();
   });
 
   it('shows the formatting toolbar only while the box is focused', () => {
