@@ -8,6 +8,8 @@ export interface EchoBridge {
   pickFile(accept: string): Promise<SavedFile | null>;
   /** Opens the native Windows print dialog (every installed printer). */
   print(): Promise<void>;
+  /** Reads plain text from the system clipboard (main process, no prompts). */
+  readClipboardText(): Promise<string>;
   revealPath(path: string): Promise<void>;
   appVersion(): Promise<string>;
   /** Latest GitHub release payload (fetched by the main process, never the renderer). */

@@ -11,7 +11,7 @@
  *  - all paths are resolved inside the app's own data folder for batch writes.
  */
 
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -181,6 +181,8 @@ ipcMain.handle('echo:print', async (event) => {
     });
   });
 });
+
+ipcMain.handle('echo:clipboard-read', () => clipboard.readText());
 
 ipcMain.handle('echo:reveal-path', async (_event, { targetPath }) => {
   if (typeof targetPath !== 'string') throw new Error('invalid-path');

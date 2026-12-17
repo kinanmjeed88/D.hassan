@@ -36,6 +36,7 @@ function installBridge(overrides: Partial<Record<keyof EchoBridge, unknown>> = {
     saveBackup: vi.fn(),
     pickFile: vi.fn(),
     print: vi.fn(),
+    readClipboardText: vi.fn(async () => ''),
     revealPath: vi.fn(),
     appVersion: vi.fn(async () => '1.0.14'),
     checkUpdate,

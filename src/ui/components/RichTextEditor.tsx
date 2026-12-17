@@ -23,7 +23,7 @@ import {
   selectionOffsets,
   setSelectionOffsets,
 } from '@/ui/richTextDom';
-import { copySelection, cutSelection, readClipboardText, requestNativePaste } from '@/ui/clipboard';
+import { copySelection, cutSelection, readClipboardText } from '@/ui/clipboard';
 import type { WordAssist } from '@/ui/hooks/useLexicon';
 import { t, type Language } from '@/ui/i18n';
 
@@ -78,6 +78,7 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
   const learnedWords = useRef<string[]>([]);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [pasteAssist, setPasteAssist] = useState(false);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [format, setFormat] = useState<TextFormat>(PLAIN_FORMAT);
   const [suggestions, setSuggestions] = useState<readonly WordSuggestion[]>([]);
@@ -206,7 +207,9 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
           sync();
           return;
         }
-        requestNativePaste();
+        // The clipboard read is refused (sandboxed frame, no permission): the
+        // paste box takes over — the browser's own paste event still works.
+        setPasteAssist(true);
       })();
     },
     [selection.end, selection.start, sync],
@@ -305,7 +308,82 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
           onDismiss={() => editorRef.current?.blur()}
         />
       ) : null}
+      {pasteAssist ? (
+        <PasteBox
+          language={language}
+          onPasteText={(text) => {
+            setPasteAssist(false);
+            const editor = editorRef.current;
+            if (!editor) return;
+            if (document.activeElement !== editor) editor.focus();
+            // The caret left the editor with the focus — put it back where the
+            // paste belongs before inserting.
+            setSelectionOffsets(editor, selection.start, selection.end);
+            insertPlainText(text);
+            sync();
+          }}
+          onClose={() => {
+            setPasteAssist(false);
+            editorRef.current?.focus();
+          }}
+        />
+      ) : null}
     </>
+  );
+}
+
+interface PasteBoxProps {
+  readonly language: Language;
+  readonly onPasteText: (text: string) => void;
+  readonly onClose: () => void;
+}
+
+/**
+ * Where the clinician pastes when the page may not read the clipboard itself.
+ *
+ * Sandboxed frames can refuse `navigator.clipboard` and `execCommand('paste')`,
+ * but the browser's own paste event never fails: pressing Ctrl+V (or using the
+ * context menu) in this box delivers the clipboard content to the editor.
+ */
+function PasteBox({ language, onPasteText, onClose }: PasteBoxProps): JSX.Element {
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    areaRef.current?.focus();
+  }, []);
+
+  return (
+    <div
+      className="notice-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('formatPaste', language)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section className="notice-dialog paste-box">
+        <p className="notice-message">{t('pasteFallback', language)}</p>
+        <textarea
+          ref={areaRef}
+          className="paste-area"
+          aria-label={t('formatPaste', language)}
+          dir="auto"
+          onPaste={(event) => {
+            event.preventDefault();
+            const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+            if (text !== '') onPasteText(text);
+          }}
+        />
+        <div className="update-actions">
+          <button type="button" className="button" onClick={onClose}>
+            {t('noticeOk', language)}
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 

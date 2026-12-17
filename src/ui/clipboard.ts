@@ -1,11 +1,14 @@
 /**
  * Clipboard operations for the narrative editors.
  *
- * The toolbar exposes cut/copy/paste as buttons next to the formatting tools,
- * so each action prefers the editing-context command (works in Electron and the
- * Android WebView without permission prompts) and falls back to the async
- * Clipboard API where that command is unavailable.
+ * The toolbar exposes cut/copy/paste as buttons next to the formatting tools.
+ * Every shell gets a working path: the editing-context commands where they are
+ * honoured, the main-process clipboard on Windows, the async Clipboard API
+ * where the page has the permission, and — when a sandboxed frame refuses all
+ * of them — the paste event itself through the editor's paste box.
  */
+
+import { getBridge } from '@/platform/electronAdapter';
 
 /** `true` when the current selection could be copied. */
 export async function copySelection(): Promise<boolean> {
@@ -45,23 +48,26 @@ export async function cutSelection(removeSelection: () => void): Promise<boolean
 /**
  * Reads plain text from the clipboard.
  *
- * Returns `null` when the platform refuses the read (permission denied or an
- * unsupported WebView): the caller then falls back to the browser's own paste.
+ * Returns `null` when every read path is refused (permission denied, or a
+ * sandboxed frame whose permissions policy excludes `clipboard-read`): the
+ * caller then opens the paste box, where the browser's own paste event still
+ * delivers the clipboard content.
  */
 export async function readClipboardText(): Promise<string | null> {
+  // The Windows shell reads through its main process — no prompts, no policy.
+  try {
+    const bridge = getBridge();
+    if (bridge?.readClipboardText) {
+      const text = await bridge.readClipboardText();
+      return text.replace(/\r\n?/g, '\n');
+    }
+  } catch {
+    // Falls through to the browser API.
+  }
   try {
     const text = await navigator.clipboard.readText();
     return text.replace(/\r\n?/g, '\n');
   } catch {
     return null;
-  }
-}
-
-/** Asks the focused editor to run the browser's native paste pipeline. */
-export function requestNativePaste(): void {
-  try {
-    document.execCommand?.('paste');
-  } catch {
-    // Blocked: the clinician can still paste with Ctrl+V / long-press.
   }
 }
