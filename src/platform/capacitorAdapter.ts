@@ -1,9 +1,22 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { printPage } from '@/platform/browserAdapter';
 import { PlatformError, type PlatformAdapter, type SaveResult, type SavedFile } from './types';
 
 const EXPORT_FOLDER = 'echo';
+
+/**
+ * The native half of printing (native/android/.../EchoPrintPlugin.java).
+ *
+ * Android's WebView ignores `window.print()`, so the bundled plugin hands the
+ * page to the platform's print service — the dialog that lists the installed
+ * printers and "Save as PDF".
+ */
+interface EchoPrintPlugin {
+  print(options: { jobName: string }): Promise<void>;
+}
+
+const echoPrint = registerPlugin<EchoPrintPlugin>('EchoPrint');
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -50,8 +63,15 @@ export class CapacitorAdapter implements PlatformAdapter {
   }
 
   async print(): Promise<void> {
-    // Android's WebView routes window.print() into the system print framework,
-    // which is where the printer list lives.
+    // The plugin invokes Android's print service (the printer list) from the
+    // platform's PrintManager — window.print() is a silent no-op in WebView.
+    try {
+      await echoPrint.print({ jobName: 'Echo Report' });
+      return;
+    } catch {
+      // No native print service (web preview, plugin missing) — fall back to
+      // the browser print path.
+    }
     printPage();
   }
 

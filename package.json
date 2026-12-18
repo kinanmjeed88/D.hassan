@@ -23,7 +23,7 @@
     "test:watch": "vitest",
     "desktop:start": "npm run build && electron .",
     "desktop:dist": "npm run build && electron-builder --win --x64 --publish never",
-    "android:sync": "npm run build && cap sync android && npm run android:assets",
+    "android:sync": "npm run build && cap sync android && node scripts/android-native.mjs && npm run android:assets",
     "android:assets": "capacitor-assets generate --iconBackgroundColor=#0f766e --iconBackgroundColorDark=#0f766e --splashBackgroundColor=#ffffff --splashBackgroundColorDark=#0f172a --android",
     "android:open": "cap open android",
     "icon:generate": "node scripts/generate-icons.mjs",
