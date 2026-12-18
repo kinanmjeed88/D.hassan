@@ -110,6 +110,7 @@ jobs:
         run: |
           npx cap add android
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          node scripts/android-native.mjs
           npx cap sync android
 
       # Generate native launcher resources only after `cap add` creates android/.

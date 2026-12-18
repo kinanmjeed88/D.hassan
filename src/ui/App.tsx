@@ -512,8 +512,8 @@ function renderToast(text: string, language: 'en' | 'ar'): string {
     exportSuccess: { en: 'Exported to', ar: 'تم التصدير إلى' },
     exportFailed: { en: 'Export failed', ar: 'فشل التصدير' },
     printFailed: {
-      en: 'Printing is unavailable here — press Ctrl+P instead.',
-      ar: 'الطباعة غير متاحة هنا — اضغط Ctrl+P بدلاً منها.',
+      en: 'Printing is unavailable here — use your device’s print command.',
+      ar: 'الطباعة غير متاحة هنا — استخدم أمر الطباعة في جهازك.',
     },
     backupSuccess: { en: 'Backup created at', ar: 'تم إنشاء النسخة في' },
     backupFailed: { en: 'Backup failed', ar: 'فشل النسخ الاحتياطي' },
