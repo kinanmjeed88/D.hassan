@@ -1,7 +1,7 @@
 {
   "name": "echo-report-studio",
   "productName": "Echo Report Studio",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "Echocardiography report studio for Dr. Hassan Ali Ajeel Al-Jubouri — Android app + Windows desktop with filter-driven reporting, high-resolution image export, printing with automatic archiving, local archive and backup.",
   "author": {
     "name": "Dr. Hassan Ali Ajeel Al-Jubouri",
