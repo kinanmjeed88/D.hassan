@@ -10,6 +10,7 @@ import {
   type TextFormat,
 } from '@/core/richText';
 import { SUGGESTION_MIN_PREFIX, matchByPrefix, partialWordBefore } from '@/core/suggestions';
+import { convertTypedKeys } from '@/core/keymap';
 import {
   insertPlainText,
   readRichText,
@@ -41,7 +42,9 @@ export interface RichTextEditorProps {
   readonly suggestionLayout?: 'row' | 'column';
   /**
    * Writing language forced on the box (the Windows entry policy: names are
-   * Arabic, measurements and narratives English). Omitted keeps `dir="auto"`.
+   * Arabic, measurements and narratives English). Omitted keeps `dir="auto"`
+   * and no key folding. When set, everything the clinician types is folded to
+   * this script — an Arabic keyboard still writes English here and vice versa.
    */
   readonly entryLanguage?: Language;
   readonly onChange: (next: RichText) => void;
@@ -88,6 +91,8 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
   } = props;
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastSignature = useRef<string | null>(null);
+  /** Plain text as of the last sync — the baseline the typed-key diff runs against. */
+  const lastSyncedText = useRef<string>('');
   const composingRef = useRef(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -104,6 +109,7 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     // an empty text node after the last <br> is its anchor.
     if (rich.text.endsWith('\n')) editor.appendChild(document.createTextNode(''));
     lastSignature.current = signatureOf(rich);
+    lastSyncedText.current = rich.text;
     if (caret) setSelectionOffsets(editor, caret.start, caret.end);
   }, []);
 
@@ -148,22 +154,33 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     const editor = editorRef.current;
     if (!editor) return;
     let next = readRichText(editor);
-    // Every new line opens with a capital letter. The transform is
-    // length-preserving, so the caret can stay exactly where it was; it is
-    // skipped mid-composition so an IME candidate window is never disturbed.
     if (!composingRef.current) {
-      const normalised = normaliseLineStarts(next);
-      if (normalised !== next) {
+      // Fixed writing language (Windows): every character typed since the last
+      // edit is folded to the script the box demands — an Arabic keyboard still
+      // writes English here, and an English keyboard still writes Arabic in the
+      // Arabic fields. Content already in the box is never rewritten.
+      const converted = entryLanguage ? convertTypedKeys(next, lastSyncedText.current, entryLanguage) : null;
+      const candidate = converted ? converted.rich : next;
+      // Every new line opens with a capital letter. The transform is
+      // length-preserving, so the caret can stay exactly where it was; it is
+      // skipped mid-composition so an IME candidate window is never disturbed.
+      const normalised = normaliseLineStarts(candidate);
+      if (normalised.text !== next.text) {
         const caret = selectionOffsets(editor);
-        writeDom(normalised, caret ?? undefined);
+        const mapped =
+          converted && caret
+            ? { start: converted.mapCaret(caret.start), end: converted.mapCaret(caret.end) }
+            : (caret ?? undefined);
+        writeDom(normalised, mapped);
         next = normalised;
       }
     }
     lastSignature.current = signatureOf(next);
+    if (!composingRef.current) lastSyncedText.current = next.text;
     onChange(next);
     const caret = selectionOffsets(editor);
     refreshSuggestions(next, caret ? caret.end : next.text.length);
-  }, [onChange, refreshSuggestions, writeDom]);
+  }, [entryLanguage, onChange, refreshSuggestions, writeDom]);
 
   const apply = useCallback(
     (action: FormatAction): void => {

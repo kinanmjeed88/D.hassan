@@ -153,9 +153,23 @@ describe('EditableSheet', () => {
     expect(firstArg<{ age: string }>(props.onPatientChange).age).toBe('54');
     fireEvent.change(screen.getByLabelText('LVEF'), { target: { value: '٣٦' } });
     expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '36');
-    // Names are not digit-folded: whatever is typed there is kept as typed.
+    // Numbers typed in the name stay Latin too.
     fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'أحمد ٥' } });
-    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد ٥');
+    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد 5');
+  });
+
+  it('on Windows writes Arabic names from an English keyboard, key by key', () => {
+    const props = mount({ platformKind: 'desktop' });
+    // ا ح م د sit on H P L ] on the Arabic (101) layout: what an English
+    // keyboard types for those keys is folded to the Arabic letters.
+    fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'hpl]' } });
+    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBe('احمد');
+    fireEvent.change(screen.getByLabelText('Referring physician'), { target: { value: 'fghg' } });
+    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBeUndefined();
+    expect(lastArg<{ referredBy: string }>(props.onPatientChange).referredBy).toBe('بلال');
+    // Already-Arabic text passes through untouched.
+    fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'حيدر كرار' } });
+    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBe('حيدر كرار');
   });
 
   it('offers the fixed conclusion list in the sheet and none in the report', () => {

@@ -274,6 +274,52 @@ describe('rich text editor', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('folds Arabic keyboard output to English when the entry language is fixed', () => {
+    const view = render(
+      <RichTextEditor
+        value={richTextOf('')}
+        language="en"
+        placeholder="Report findings"
+        ariaLabel="Report"
+        entryLanguage="en"
+        onChange={vi.fn()}
+      />,
+    );
+    const editor = screen.getByLabelText('Report');
+    fireEvent.focus(editor);
+    // What an Arabic keyboard types for the keys N-o-r: ى خ ق.
+    editor.append(document.createTextNode('ىخق'));
+    fireEvent.input(editor);
+    // The box writes English whatever the keyboard is.
+    expect(editor.textContent).toBe('Nor');
+    view.unmount();
+  });
+
+  it('never rewrites content that was already in the box', () => {
+    const onChange = vi.fn();
+    const view = render(
+      <RichTextEditor
+        value={richTextOf('الضغط طبيعي')}
+        language="en"
+        placeholder="Report findings"
+        ariaLabel="Report"
+        entryLanguage="en"
+        onChange={onChange}
+      />,
+    );
+    const editor = screen.getByLabelText('Report');
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('م'));
+    fireEvent.input(editor);
+
+    // Only the newly typed character is folded; the Arabic sentence stays.
+    const next = lastRich(onChange);
+    expect(next.text.startsWith('الضغط طبيعي')).toBe(true);
+    expect(next.text.endsWith('l')).toBe(true);
+    expect(editor.textContent).toBe(`الضغط طبيعي${'l'}`);
+    view.unmount();
+  });
+
   it('keeps cut, copy, paste and both size steps in the editing bar', () => {
     const { editor } = renderEditor(richTextOf('Severe mitral regurgitation'));
     fireEvent.focus(editor);
