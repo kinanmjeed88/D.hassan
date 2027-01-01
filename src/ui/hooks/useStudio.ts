@@ -277,11 +277,32 @@ export function useStudio(options: UseStudioOptions): Studio {
     [activeReport, dirty, persist],
   );
 
+  /**
+   * Hands the keyboard back after a native dialog (print, save, open) closes.
+   *
+   * On Windows the system dialog can leave the page without key events — the
+   * known Chromium/Electron focus hand-off — so the clinic would have to
+   * restart the app to keep typing. The keyboard is only "dead" when nothing
+   * on the page owns focus any more: if the clinician has already clicked
+   * another field while the dialog was up, their focus is left exactly where
+   * they put it. A vanished element (`isConnected === false`) is skipped.
+   */
+  const refocusAfterDialog = useCallback((previous: Element | null): void => {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    const keyboardAlive = active !== null && active !== document.body;
+    if (keyboardAlive) return;
+    if (previous instanceof HTMLElement && previous.isConnected) {
+      previous.focus({ preventScroll: true });
+    }
+  }, []);
+
   const exportImage = useCallback(
     async (target?: EchoReport) => {
       const report = target ?? activeReport;
       if (!report) return;
       setBusy(true);
+      const focusOwner = typeof document === 'undefined' ? null : (document.activeElement as Element | null);
       try {
         const saved = await ensureSaved(report);
         const { bytes, extension } = await createImage(saved, settings);
@@ -301,10 +322,11 @@ export function useStudio(options: UseStudioOptions): Studio {
       } catch (error) {
         notify('error', `exportFailed: ${message(error)}`);
       } finally {
+        refocusAfterDialog(focusOwner);
         setBusy(false);
       }
     },
-    [activeReport, createImage, ensureSaved, notify, platform, settings],
+    [activeReport, createImage, ensureSaved, notify, platform, refocusAfterDialog, settings],
   );
 
   /**
@@ -317,6 +339,7 @@ export function useStudio(options: UseStudioOptions): Studio {
       const report = target ?? activeReport;
       if (!report) return false;
       setBusy(true);
+      const focusOwner = typeof document === 'undefined' ? null : (document.activeElement as Element | null);
       try {
         await ensureSaved(report);
         await platform.print();
@@ -326,10 +349,11 @@ export function useStudio(options: UseStudioOptions): Studio {
         notify('error', `printFailed: ${message(error)}`);
         return false;
       } finally {
+        refocusAfterDialog(focusOwner);
         setBusy(false);
       }
     },
-    [activeReport, ensureSaved, notify, platform],
+    [activeReport, ensureSaved, notify, platform, refocusAfterDialog],
   );
 
   // --------------------------------------------------------------------- backup
