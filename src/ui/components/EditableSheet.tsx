@@ -75,6 +75,12 @@ export interface SheetCanvasProps {
   readonly paintCellValues?: boolean;
   /** `false` skips the two narrative bodies for the same reason. */
   readonly paintNarrative?: boolean;
+  /**
+   * Bumping this number forces a repaint even when nothing else changed —
+   * the print layer paints on demand (see `ui/printPreview.ts`) instead of on
+   * every keystroke.
+   */
+  readonly paintTick?: number;
 }
 
 /**
@@ -83,6 +89,13 @@ export interface SheetCanvasProps {
  *
  * A logo is decoded asynchronously, so the canvas subscribes to the image cache
  * and repaints exactly once when the picture becomes available.
+ *
+ * While the clinician types, this canvas paints a **static frame** (no cell
+ * values, no narrative bodies): its output depends only on the clinic profile,
+ * the box heights, the study date and the logo. Repainting a full A4 bitmap on
+ * every keystroke stalled the main thread on Android and desynced the
+ * keyboard's IME (Backspace stopped deleting in every field), so the repaint
+ * is skipped whenever those inputs are unchanged.
  */
 export function SheetCanvas({
   report,
@@ -90,13 +103,28 @@ export function SheetCanvas({
   clinic,
   paintCellValues = true,
   paintNarrative = true,
+  paintTick,
 }: SheetCanvasProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [logoRevision, setLogoRevision] = useState(0);
 
   useEffect(() => subscribeToClinicImages(() => setLogoRevision((value) => value + 1)), []);
 
-  useEffect(() => {
+  // The editing frame is static while typing: key it by everything it paints.
+  const frameKey =
+    paintCellValues || paintNarrative
+      ? null
+      : JSON.stringify([
+          clinic ?? DEFAULT_CLINIC_PROFILE,
+          boxHeights,
+          report.patient.studyDate,
+          logoRevision,
+        ]);
+  const lastFrameKey = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (frameKey !== null && frameKey === lastFrameKey.current) return;
+    lastFrameKey.current = frameKey;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const layout = templateLayout(
@@ -119,7 +147,7 @@ export function SheetCanvas({
     const context = canvas.getContext('2d');
     if (!context) return;
     paintTemplate(context as never, layout, { scale: 1, images: clinicImageCache() });
-  }, [boxHeights, clinic, logoRevision, paintCellValues, paintNarrative, report]);
+  }, [boxHeights, clinic, frameKey, logoRevision, paintCellValues, paintNarrative, paintTick, report]);
 
   return <canvas ref={canvasRef} className="sheet-canvas" aria-hidden="true" />;
 }

@@ -13,6 +13,7 @@ import { SUGGESTION_MIN_PREFIX, matchByPrefix, partialWordBefore } from '@/core/
 import { convertTypedKeys } from '@/core/keymap';
 import {
   insertPlainText,
+  patchTextInPlace,
   readRichText,
   richTextToHtml,
   selectionOffsets,
@@ -162,17 +163,24 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
       const converted = entryLanguage ? convertTypedKeys(next, lastSyncedText.current, entryLanguage) : null;
       const candidate = converted ? converted.rich : next;
       // Every new line opens with a capital letter. The transform is
-      // length-preserving, so the caret can stay exactly where it was; it is
-      // skipped mid-composition so an IME candidate window is never disturbed.
+      // length-preserving; it is skipped mid-composition so an IME candidate
+      // window is never disturbed. The change lands in the DOM through an
+      // in-place text patch — rebuilding the whole innerHTML here resets the
+      // keyboard's surrounding-text model and Backspace stops deleting on
+      // Android until the editor is refocused.
       const normalised = normaliseLineStarts(candidate);
       if (normalised.text !== next.text) {
-        const caret = selectionOffsets(editor);
-        const mapped =
-          converted && caret
-            ? { start: converted.mapCaret(caret.start), end: converted.mapCaret(caret.end) }
-            : (caret ?? undefined);
-        writeDom(normalised, mapped);
-        next = normalised;
+        if (patchTextInPlace(editor, next.text, normalised.text)) {
+          next = normalised;
+        } else {
+          const caret = selectionOffsets(editor);
+          const mapped =
+            converted && caret
+              ? { start: converted.mapCaret(caret.start), end: converted.mapCaret(caret.end) }
+              : (caret ?? undefined);
+          writeDom(normalised, mapped);
+          next = normalised;
+        }
       }
     }
     lastSignature.current = signatureOf(next);

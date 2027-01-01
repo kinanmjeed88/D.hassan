@@ -118,6 +118,57 @@ export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FO
   return richTextOf(text, spansFromFormats(formats));
 }
 
+/**
+ * Applies a **length-preserving** text change in place, without rebuilding the
+ * editor's DOM.
+ *
+ * Rewriting the whole `innerHTML` after every word commit is what breaks the
+ * Android IME: Gboard keeps a live "surrounding text" model of the editor, and
+ * a full reset desyncs it — Backspace then deletes nothing until refocus. The
+ * line-start capitalisation only ever changes single characters, so the patch
+ * mutates the affected text nodes' data in place: the same nodes stay in the
+ * DOM and the caret never moves.
+ */
+export function patchTextInPlace(root: HTMLElement, previous: string, next: string): boolean {
+  if (previous.length !== next.length) return false;
+  const targets = new Set<number>();
+  for (let index = 0; index < next.length; index += 1) {
+    if (previous[index] !== next[index]) targets.add(index);
+  }
+  if (targets.size === 0) return true;
+
+  let offset = 0;
+  let patched = 0;
+  const visit = (node: Node): void => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child as Text;
+        let data = text.data;
+        let touched = false;
+        for (let index = 0; index < data.length; index += 1) {
+          if (targets.has(offset + index)) {
+            data = data.slice(0, index) + next[offset + index]! + data.slice(index + 1);
+            touched = true;
+            patched += 1;
+          }
+        }
+        if (touched) text.data = data;
+        offset += data.length;
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      if ((child as HTMLElement).tagName === 'BR') {
+        offset += 1;
+        continue;
+      }
+      visit(child);
+    }
+  };
+
+  visit(root);
+  return patched === targets.size;
+}
+
 /** Character offsets of the current selection, when it lives inside `root`. */
 export function selectionOffsets(root: HTMLElement): { start: number; end: number } | null {
   const selection = typeof window === 'undefined' ? null : window.getSelection();
