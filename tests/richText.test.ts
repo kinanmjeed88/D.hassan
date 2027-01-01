@@ -6,6 +6,7 @@ import {
   applyFormatAction,
   formatAt,
   growScale,
+  insertTextAt,
   normaliseLineStarts,
   normaliseSpans,
   plainRichText,
@@ -226,5 +227,42 @@ describe('rich text wrapping', () => {
     const lines = wrapRichText(plainRichText('supercalifragilisticexpialidocious'), 60, 16);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.every((line) => line.runs.some((run) => run.text.length > 0))).toBe(true);
+  });
+});
+
+describe('insertTextAt', () => {
+  const bold = { bold: true, underline: false, scale: 1 };
+
+  it('inserts at the start without touching a following style', () => {
+    const next = insertTextAt(richTextOf('LV', [{ start: 0, end: 2, format: bold }]), 0, 'a\n');
+    expect(next.text).toBe('a\nLV');
+    expect(next.spans).toEqual([{ start: 2, end: 4, format: bold }]);
+  });
+
+  it('inserts inside a style so the new text inherits it', () => {
+    const next = insertTextAt(richTextOf('abcd', [{ start: 1, end: 3, format: bold }]), 2, 'X');
+    expect(next.text).toBe('abXcd');
+    expect(next.spans).toEqual([{ start: 1, end: 4, format: bold }]);
+  });
+
+  it('inserts at the end as unstyled text', () => {
+    const next = insertTextAt(richTextOf('ab', [{ start: 0, end: 2, format: bold }]), 2, '\n');
+    expect(next.text).toBe('ab\n');
+    expect(next.spans).toEqual([{ start: 0, end: 2, format: bold }]);
+  });
+
+  it('clamps an out-of-range offset and keeps consecutive breaks', () => {
+    expect(insertTextAt(richTextOf('ab'), 99, '\n').text).toBe('ab\n');
+    expect(insertTextAt(richTextOf('ab'), -5, '\n').text).toBe('\nab');
+    const breaks = insertTextAt(insertTextAt(richTextOf('a'), 1, '\n'), 2, '\n');
+    expect(breaks.text).toBe('a\n\n');
+    expect(breaks.spans).toEqual([]);
+  });
+
+  it('splits a styled range around the inserted break correctly', () => {
+    const next = insertTextAt(richTextOf('abcd', [{ start: 0, end: 4, format: bold }]), 2, '\n');
+    expect(next.text).toBe('ab\ncd');
+    // The break itself stays inside the style, like a browser would.
+    expect(next.spans).toEqual([{ start: 0, end: 5, format: bold }]);
   });
 });
