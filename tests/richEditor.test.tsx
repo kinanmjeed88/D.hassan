@@ -255,6 +255,15 @@ describe('rich text editor', () => {
     expect(lastRich(onChange).text).toBe('First line\nSecond line');
   });
 
+  it('reads an empty native block as one break, not two', () => {
+    const { editor, onChange } = renderEditor(richTextOf(''));
+    // Chromium's own Enter at the end of a line: the empty second block's
+    // break is its leading <br> — the boundary must not double it.
+    editor.innerHTML = '<div>first line</div><div><br></div>';
+    fireEvent.input(editor);
+    expect(lastRich(onChange).text).toBe('First line\n');
+  });
+
   it('capitalises the folded letter while Shift or CapsLock is held', () => {
     const onChange = vi.fn();
     const view = render(

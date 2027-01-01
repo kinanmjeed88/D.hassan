@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { convertEntryKeys, convertTypedKeys } from '@/core/keymap';
+import { capitaliseFor, convertEntryKeys, convertTypedKeys } from '@/core/keymap';
 import { richTextOf } from '@/core/richText';
+
+describe('Shift/CapsLock rule (English XOR)', () => {
+  it('capitalises on either modifier alone and lower-cases when both are held', () => {
+    expect(capitaliseFor(false, false)).toBe(false);
+    expect(capitaliseFor(true, false)).toBe(true);
+    expect(capitaliseFor(false, true)).toBe(true);
+    // Both together behaves like the English keyboard: lower case.
+    expect(capitaliseFor(true, true)).toBe(false);
+  });
+});
 
 describe('keyboard folding (Arabic 101 ↔ QWERTY)', () => {
   it('writes Arabic from an English keyboard, letter by letter', () => {

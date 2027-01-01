@@ -141,6 +141,19 @@ export interface EntryConversion {
 }
 
 /**
+ * Whether the folded Latin letter comes out capital.
+ *
+ * English keyboards apply the Shift/CapsLock rule as XOR: either alone gives a
+ * capital, both together give a lower-case letter. The Arabic (101) layout
+ * ignores CapsLock entirely, so the editor reads the modifier state of the
+ * keystroke and applies the English rule to what it folds — otherwise CapsLock
+ * alone would never produce capitals in the English-fixed narratives.
+ */
+export function capitaliseFor(shift: boolean, capsLock: boolean): boolean {
+  return shift !== capsLock;
+}
+
+/**
  * Folds `text` to the script the field demands.
  *
  * `entry: 'en'` converts Arabic-layout output to what the English layout would

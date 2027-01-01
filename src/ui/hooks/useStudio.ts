@@ -282,17 +282,18 @@ export function useStudio(options: UseStudioOptions): Studio {
    *
    * On Windows the system dialog can leave the page without key events — the
    * known Chromium/Electron focus hand-off — so the clinic would have to
-   * restart the app to keep typing. Refocusing the element that owned the
-   * caret restores input in every shell.
+   * restart the app to keep typing. The keyboard is only "dead" when nothing
+   * on the page owns focus any more: if the clinician has already clicked
+   * another field while the dialog was up, their focus is left exactly where
+   * they put it. A vanished element (`isConnected === false`) is skipped.
    */
   const refocusAfterDialog = useCallback((previous: Element | null): void => {
     if (typeof document === 'undefined') return;
-    const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (target) target.blur();
+    const active = document.activeElement;
+    const keyboardAlive = active !== null && active !== document.body;
+    if (keyboardAlive) return;
     if (previous instanceof HTMLElement && previous.isConnected) {
       previous.focus({ preventScroll: true });
-    } else {
-      document.body?.focus?.();
     }
   }, []);
 

@@ -108,6 +108,10 @@ const BLOCK_TAGS = new Set([
   'H6',
 ]);
 
+function isBreakElement(node: Node): boolean {
+  return node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'BR';
+}
+
 export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FORMAT): RichText {
   let text = '';
   const formats: TextFormat[] = [];
@@ -132,7 +136,14 @@ export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FO
         sawContent = true;
         continue;
       }
-      if (BLOCK_TAGS.has(element.tagName) && sawContent) append('\n', PLAIN_FORMAT);
+      if (BLOCK_TAGS.has(element.tagName) && sawContent) {
+        // Chromium's own Enter at the end of a line produces
+        // `<div>text</div><div><br></div>`: the empty block's break is already
+        // its leading <br>, so the boundary adds nothing (it would read as a
+        // doubled blank line).
+        const startsWithBreak = element.firstChild !== null && isBreakElement(element.firstChild);
+        if (!startsWithBreak) append('\n', PLAIN_FORMAT);
+      }
       visit(element, formatOfElement(element, format));
       sawContent = true;
     }

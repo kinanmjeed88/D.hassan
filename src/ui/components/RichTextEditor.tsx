@@ -11,7 +11,7 @@ import {
   type TextFormat,
 } from '@/core/richText';
 import { SUGGESTION_MIN_PREFIX, matchByPrefix, partialWordBefore } from '@/core/suggestions';
-import { convertTypedKeys } from '@/core/keymap';
+import { capitaliseFor, convertTypedKeys } from '@/core/keymap';
 import {
   insertPlainText,
   readRichText,
@@ -266,13 +266,12 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    // Remember the Shift/CapsLock state of the key being typed: the Arabic
-    // (101) layout ignores CapsLock, so its base letters arrive unshifted and
-    // the folded Latin letter has to be capitalised here.
+    // Remember the Shift/CapsLock state of the key being typed (English XOR
+    // rule): the Arabic (101) layout ignores CapsLock, so its base letters
+    // arrive unshifted and the folded Latin letter has to be capitalised here.
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      capsRef.current =
-        event.shiftKey ||
-        (typeof event.getModifierState === 'function' && event.getModifierState('CapsLock'));
+      const capsLock = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
+      capsRef.current = capitaliseFor(event.shiftKey, capsLock);
     }
     const modifier = event.metaKey || event.ctrlKey;
     if (modifier && !event.altKey) {
