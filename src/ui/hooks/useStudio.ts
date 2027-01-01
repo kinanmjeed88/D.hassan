@@ -6,6 +6,7 @@ import { normaliseSettings, settingsToRecord, type AppSettings } from '@/core/se
 import { ReportRepository, SettingsRepository } from '@/services/database';
 import { blobToUint8, renderReportImage } from '@/services/exportImage';
 import { backupFileName, exportFileName } from '@/platform/fileName';
+import { refreshPrintPreview } from '@/ui/printPreview';
 import type { PlatformAdapter } from '@/platform/types';
 
 export const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? '1.0.0';
@@ -342,6 +343,10 @@ export function useStudio(options: UseStudioOptions): Studio {
       const focusOwner = typeof document === 'undefined' ? null : (document.activeElement as Element | null);
       try {
         await ensureSaved(report);
+        // The print layer paints on demand: freeze the current page into the
+        // print canvas before the system dialog takes its snapshot (Android's
+        // print adapter reads the live DOM and does not fire beforeprint).
+        refreshPrintPreview();
         await platform.print();
         notify('success', 'saved');
         return true;

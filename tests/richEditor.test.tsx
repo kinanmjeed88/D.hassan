@@ -10,6 +10,7 @@ import {
 } from '@/ui/richTextDom';
 import { PLAIN_FORMAT, richTextOf, type RichText } from '@/core/richText';
 import { FIXED_CONCLUSION_SUGGESTIONS } from '@/data/conclusions';
+import { patchTextInPlace } from '@/ui/richTextDom';
 
 /** Selects `[start, end)` of the editor's text, the way a mouse drag would. */
 function select(root: HTMLElement, start: number, end: number): void {
@@ -186,9 +187,28 @@ describe('rich text editor', () => {
     editor.append(document.createTextNode('\nand mild mr'));
     fireEvent.input(editor);
     expect(lastRich(onChange).text).toBe('Normal lv size\nAnd mild mr');
-    // Line breaks render as <br>, which round-trip back to '\n'.
-    expect(editor.querySelectorAll('br')).toHaveLength(1);
+    // The in-place capitalisation keeps the literal break inside the text node
+    // (the surface is pre-wrap, so it renders the same line) instead of
+    // rebuilding the DOM around a <br> — the keyboard's IME state survives.
+    expect(editor.querySelectorAll('br')).toHaveLength(0);
+    expect((editor.lastChild as Text).data.includes('\nAnd')).toBe(true);
     expect(readRichText(editor).text).toBe('Normal lv size\nAnd mild mr');
+  });
+
+  it('capitalises the line start in place, without rebuilding the editor DOM', () => {
+    const { editor, onChange } = renderEditor(richTextOf(''));
+    fireEvent.focus(editor);
+    // The text node is captured before the edit: an innerHTML rewrite (the old
+    // behaviour) replaces it and desyncs the Android keyboard until refocus —
+    // Backspace then deletes nothing. The in-place patch must keep the node.
+    const node = document.createTextNode('normal');
+    editor.append(node);
+    fireEvent.input(editor);
+
+    expect(editor.textContent).toBe('Normal');
+    expect(lastRich(onChange).text).toBe('Normal');
+    // The very same text node survived — the DOM was never reset.
+    expect(editor.firstChild).toBe(node);
   });
 
   it('moves to a new line with a single Enter', () => {
@@ -504,5 +524,26 @@ describe('rich text dom bridge', () => {
     expect(readRichText(root)).toEqual(richTextOf(''));
     expect(readRichText(root).spans).toEqual([]);
     expect(PLAIN_FORMAT).toEqual({ bold: false, underline: false, scale: 1 });
+  });
+
+  it('patches characters in place across text nodes and breaks', () => {
+    const root = document.createElement('div');
+    root.innerHTML = 'ab<br>cd';
+    const first = root.firstChild;
+    const second = root.lastChild;
+
+    expect(patchTextInPlace(root, 'ab\ncd', 'ab\nCd')).toBe(true);
+    // The break node and both text nodes survived untouched in identity.
+    expect(root.firstChild).toBe(first);
+    expect(root.lastChild).toBe(second);
+    expect((second as Text).data).toBe('Cd');
+    expect(root.textContent).toBe('abCd');
+  });
+
+  it('reports failure for a non-length-preserving change and nothing for a no-op', () => {
+    const root = document.createElement('div');
+    root.innerHTML = 'abc';
+    expect(patchTextInPlace(root, 'abc', 'ab')).toBe(false);
+    expect(patchTextInPlace(root, 'abc', 'abc')).toBe(true);
   });
 });
