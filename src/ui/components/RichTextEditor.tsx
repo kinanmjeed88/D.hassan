@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   PLAIN_FORMAT,
   applyFormatAction,
+  insertTextAt,
   normaliseLineStarts,
   rangeFormat,
   type FormatAction,
@@ -94,6 +95,8 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
   /** Plain text as of the last sync — the baseline the typed-key diff runs against. */
   const lastSyncedText = useRef<string>('');
   const composingRef = useRef(false);
+  /** Shift/CapsLock state of the keystroke being folded (the Arabic layout ignores CapsLock). */
+  const capsRef = useRef(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [pasteAssist, setPasteAssist] = useState(false);
@@ -159,7 +162,9 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
       // edit is folded to the script the box demands — an Arabic keyboard still
       // writes English here, and an English keyboard still writes Arabic in the
       // Arabic fields. Content already in the box is never rewritten.
-      const converted = entryLanguage ? convertTypedKeys(next, lastSyncedText.current, entryLanguage) : null;
+      const converted = entryLanguage
+        ? convertTypedKeys(next, lastSyncedText.current, entryLanguage, { capitalise: capsRef.current })
+        : null;
       const candidate = converted ? converted.rich : next;
       // Every new line opens with a capital letter. The transform is
       // length-preserving, so the caret can stay exactly where it was; it is
@@ -176,7 +181,11 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
       }
     }
     lastSignature.current = signatureOf(next);
-    if (!composingRef.current) lastSyncedText.current = next.text;
+    if (!composingRef.current) {
+      lastSyncedText.current = next.text;
+      // The modifier state belonged to the keystroke just folded.
+      capsRef.current = false;
+    }
     onChange(next);
     const caret = selectionOffsets(editor);
     refreshSuggestions(next, caret ? caret.end : next.text.length);
@@ -257,6 +266,14 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    // Remember the Shift/CapsLock state of the key being typed: the Arabic
+    // (101) layout ignores CapsLock, so its base letters arrive unshifted and
+    // the folded Latin letter has to be capitalised here.
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      capsRef.current =
+        event.shiftKey ||
+        (typeof event.getModifierState === 'function' && event.getModifierState('CapsLock'));
+    }
     const modifier = event.metaKey || event.ctrlKey;
     if (modifier && !event.altKey) {
       const key = event.key.toLowerCase();
@@ -271,12 +288,28 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
         return;
       }
     }
-    // The surface is `pre-wrap`, so a literal newline is a paragraph break and
-    // the model never has to know about <div>/<br> structures.
     if (event.key === 'Enter') {
+      // While an IME composition is live the keyboard owns Enter: its native
+      // break lands in the DOM and `readRichText` reads block boundaries as new
+      // lines, so fighting the keyboard here would lose the break.
+      if (composingRef.current || event.nativeEvent.isComposing) return;
+      // One press, one new line — decided by the model, never by the browser:
+      // the break is inserted into the text at the caret and the DOM is
+      // rewritten from the model with the caret on the new line. This works
+      // even where a DOM-level insertion silently fails (a selection the
+      // browser just rebuilt, a trailing break, a scaled surface).
       event.preventDefault();
-      insertPlainText('\n');
-      sync();
+      const editor = editorRef.current;
+      if (!editor) return;
+      const current = readRichText(editor);
+      const offsets = selectionOffsets(editor);
+      const at = offsets ? offsets.start : current.text.length;
+      const next = insertTextAt(current, at, '\n');
+      if (document.activeElement !== editor) editor.focus();
+      writeDom(next, { start: at + 1, end: at + 1 });
+      setSelection({ start: at + 1, end: at + 1 });
+      onChange(next);
+      refreshSuggestions(next, at + 1);
     }
   };
 

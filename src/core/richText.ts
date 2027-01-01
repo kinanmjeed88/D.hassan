@@ -65,6 +65,27 @@ export function richTextOf(text: string, spans?: readonly FormatSpan[] | null): 
   return { text, spans: normaliseSpans(spans, text.length) };
 }
 
+/**
+ * Inserts `piece` at `offset`, keeping every style on its characters.
+ *
+ * Text typed just before a styled range stays unstyled and text typed inside
+ * one inherits it — the same behaviour the browser gives ordinary typing. This
+ * is what makes the Enter key a model-driven, deterministic line break: the
+ * DOM never gets to decide where the break lands.
+ */
+export function insertTextAt(rich: RichText, offset: number, piece: string): RichText {
+  if (piece === '') return rich;
+  const at = Math.max(0, Math.min(rich.text.length, Math.trunc(offset)));
+  const text = rich.text.slice(0, at) + piece + rich.text.slice(at);
+  const delta = piece.length;
+  const shifted = rich.spans.map((span) => ({
+    ...span,
+    start: span.start < at ? span.start : span.start + delta,
+    end: span.end <= at ? span.end : span.end + delta,
+  }));
+  return { text, spans: normaliseSpans(shifted, text.length) };
+}
+
 export function isPlainFormat(format: TextFormat): boolean {
   return !format.bold && !format.underline && format.scale === 1;
 }

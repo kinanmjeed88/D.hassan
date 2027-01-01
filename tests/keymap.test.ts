@@ -91,4 +91,18 @@ describe('typed-key conversion (only what was just typed)', () => {
     expect(conversion.mapCaret(3)).toBe(2);
     expect(conversion.mapCaret(0)).toBe(0);
   });
+
+  it('capitalises a folded base letter while Shift or CapsLock is held', () => {
+    // The Arabic (101) layout ignores CapsLock: its base letters arrive
+    // unshifted, so the folded Latin letter is capitalised here.
+    expect(convertTypedKeys(richTextOf('ى'), '', 'en', { capitalise: true }).rich.text).toBe('N');
+    // Already-capital output (Shift+H → أ → H) is untouched.
+    expect(convertTypedKeys(richTextOf('أ'), '', 'en', { capitalise: true }).rich.text).toBe('H');
+    // The لا ligature is a single B keypress: it capitalises too.
+    expect(convertTypedKeys(richTextOf('لا'), '', 'en', { capitalise: true }).rich.text).toBe('B');
+    // A region longer than one keystroke is a paste and keeps its own casing.
+    expect(convertTypedKeys(richTextOf('ممم'), '', 'en', { capitalise: true }).rich.text).toBe('lll');
+    // Without the modifier everything stays lowercase.
+    expect(convertTypedKeys(richTextOf('ى'), '', 'en').rich.text).toBe('n');
+  });
 });
