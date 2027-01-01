@@ -126,7 +126,19 @@ function createWindow() {
   return window;
 }
 
-ipcMain.handle('echo:save-export', async (_event, { fileName, data, mimeType }) => {
+/**
+ * Hands the keyboard back to the page after a native dialog closes.
+ *
+ * On Windows the dialog can leave the renderer without key events (the known
+ * Chromium focus hand-off) and the clinic would have to restart the app to
+ * keep typing. Safe on a webContents that was torn down while the dialog was
+ * open.
+ */
+function handBackKeys(sender) {
+  if (sender && !sender.isDestroyed()) sender.focus();
+}
+
+ipcMain.handle('echo:save-export', async (event, { fileName, data, mimeType }) => {
   const root = await ensureDir(exportsRoot());
   const defaultPath = path.join(root, safeRelativePath(fileName));
   const { canceled, filePath } = await dialog.showSaveDialog({
@@ -134,12 +146,16 @@ ipcMain.handle('echo:save-export', async (_event, { fileName, data, mimeType }) 
     defaultPath,
     filters: buildFilters(mimeType),
   });
-  if (canceled || !filePath) throw new Error('cancelled');
-  await fs.writeFile(filePath, Buffer.from(data));
-  return { location: path.dirname(filePath), path: filePath };
+  try {
+    if (canceled || !filePath) throw new Error('cancelled');
+    await fs.writeFile(filePath, Buffer.from(data));
+    return { location: path.dirname(filePath), path: filePath };
+  } finally {
+    handBackKeys(event.sender);
+  }
 });
 
-ipcMain.handle('echo:save-backup', async (_event, { fileName, data }) => {
+ipcMain.handle('echo:save-backup', async (event, { fileName, data }) => {
   const root = await ensureDir(path.join(exportsRoot(), 'Backups'));
   const defaultPath = path.join(root, safeRelativePath(fileName));
   const { canceled, filePath } = await dialog.showSaveDialog({
@@ -147,12 +163,16 @@ ipcMain.handle('echo:save-backup', async (_event, { fileName, data }) => {
     defaultPath,
     filters: [{ name: 'Backup archive', extensions: ['zip'] }],
   });
-  if (canceled || !filePath) throw new Error('cancelled');
-  await fs.writeFile(filePath, Buffer.from(data));
-  return { location: path.dirname(filePath), path: filePath };
+  try {
+    if (canceled || !filePath) throw new Error('cancelled');
+    await fs.writeFile(filePath, Buffer.from(data));
+    return { location: path.dirname(filePath), path: filePath };
+  } finally {
+    handBackKeys(event.sender);
+  }
 });
 
-ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
+ipcMain.handle('echo:pick-file', async (event, { accept }) => {
   const extensions = String(accept || '.zip')
     .split(',')
     .map((entry) => entry.replace(/^\./, '').replace(/^.*\./, '').trim())
@@ -162,10 +182,15 @@ ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
     properties: ['openFile'],
     filters: [{ name: 'Supported files', extensions: extensions.length ? extensions : ['zip'] }],
   });
-  if (canceled || filePaths.length === 0) return null;
-  const filePath = filePaths[0];
-  const data = await fs.readFile(filePath);
-  return { name: path.basename(filePath), bytes: new Uint8Array(data) };
+  try {
+    if (canceled || filePaths.length === 0) return null;
+    const filePath = filePaths[0];
+    const data = await fs.readFile(filePath);
+    return { name: path.basename(filePath), bytes: new Uint8Array(data) };
+  } finally {
+    // Same focus hand-back as the save dialogs.
+    handBackKeys(event.sender);
+  }
 });
 
 // Native print dialog: the same printer list Windows itself offers. Background
@@ -173,13 +198,27 @@ ipcMain.handle('echo:pick-file', async (_event, { accept }) => {
 ipcMain.handle('echo:print', async (event) => {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window) throw new Error('no-window');
-  await new Promise((resolve, reject) => {
-    window.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
-      // Cancelling the dialog is a normal outcome, not an error.
-      if (!success && failureReason !== 'cancelled') reject(new Error(`print-failed:${failureReason}`));
-      else resolve();
+  try {
+    await new Promise((resolve, reject) => {
+      window.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+        // Cancelling the dialog is a normal outcome, not an error.
+        if (!success && failureReason !== 'cancelled') reject(new Error(`print-failed:${failureReason}`));
+        else resolve();
+      });
     });
-  });
+  } finally {
+    // Hand the keyboard back to the page: after the native dialog closes,
+    // Chromium can leave the renderer without key events (known Windows
+    // behaviour) and the clinic would have to restart the app to keep typing.
+    // Focusing now and again on the next tick covers the dialog's teardown.
+    const restoreKeys = () => {
+      if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+      if (!window.isFocused()) window.focus();
+      window.webContents.focus();
+    };
+    restoreKeys();
+    setTimeout(restoreKeys, 60);
+  }
 });
 
 ipcMain.handle('echo:clipboard-read', () => clipboard.readText());
