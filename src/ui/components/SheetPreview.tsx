@@ -23,8 +23,11 @@ export interface SheetPreviewProps {
  * The preview paints **on demand**, never on every keystroke: repainting a full
  * A4 canvas while the clinician types stalled the main thread on Android and
  * desynced the keyboard's IME (Backspace stopped deleting in every field).
- * It paints when a print is requested (`refreshPrintPreview()` / `beforeprint`)
- * and a trailing debounce keeps it roughly current between prints.
+ * It paints only when a print is requested (`refreshPrintPreview()` /
+ * `beforeprint`). A background "keep it fresh" repaint is deliberately absent:
+ * it fired whenever the clinician paused mid-word, stalled the main thread
+ * inside a live Gboard composition, and desynced the keyboard — Backspace
+ * stopped deleting and the next letters landed at the word's start.
  */
 export function SheetPreview({ report, boxHeights, clinic }: SheetPreviewProps): JSX.Element {
   const { pageHeight } = templateHotspots({ boxHeights });
@@ -51,12 +54,6 @@ export function SheetPreview({ report, boxHeights, clinic }: SheetPreviewProps):
       window.removeEventListener('beforeprint', paint);
     };
   }, []);
-
-  // Trailing keep-fresh: coalesce a typing burst into one background paint.
-  useEffect(() => {
-    const timer = setTimeout(() => setPainted({ ...latest.current }), 400);
-    return () => clearTimeout(timer);
-  }, [report, boxHeights, clinic]);
 
   return (
     <div

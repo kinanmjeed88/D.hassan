@@ -93,7 +93,7 @@ describe('SheetCanvas paint scheduling', () => {
 });
 
 describe('SheetPreview paint on demand', () => {
-  it('does not repaint per keystroke; paints on the trailing debounce and on a print request', () => {
+  it('never paints in the background — only on a print request', () => {
     vi.useFakeTimers();
     const paints = trackPaints();
     try {
@@ -101,15 +101,14 @@ describe('SheetPreview paint on demand', () => {
       const view = render(<SheetPreview report={report} boxHeights={BOXES} />);
       expect(paints.count()).toBe(1);
 
-      // Typing updates the report but paints nothing synchronously.
+      // Typing updates the report but paints nothing — there is no background
+      // keep-fresh timer either: idling mid-word must not touch the canvas
+      // while the keyboard holds a live composition.
       view.rerender(<SheetPreview report={{ ...report, reportText: 'typed' }} boxHeights={BOXES} />);
-      expect(paints.count()).toBe(1);
-
-      // The trailing keep-fresh paint coalesces the burst.
       act(() => {
-        vi.advanceTimersByTime(400);
+        vi.advanceTimersByTime(2000);
       });
-      expect(paints.count()).toBe(2);
+      expect(paints.count()).toBe(1);
 
       // A print request paints synchronously while the canvas is stale.
       view.rerender(<SheetPreview report={{ ...report, reportText: 'typed more' }} boxHeights={BOXES} />);
