@@ -9,13 +9,7 @@ import {
   type RichText,
   type TextFormat,
 } from '@/core/richText';
-import {
-  SUGGESTION_MIN_PREFIX,
-  committedWords,
-  countDelta,
-  partialWordBefore,
-  type WordSuggestion,
-} from '@/core/lexicon';
+import { SUGGESTION_MIN_PREFIX, matchByPrefix, partialWordBefore } from '@/core/suggestions';
 import {
   insertPlainText,
   readRichText,
@@ -24,7 +18,6 @@ import {
   setSelectionOffsets,
 } from '@/ui/richTextDom';
 import { copySelection, cutSelection, readClipboardText } from '@/ui/clipboard';
-import type { WordAssist } from '@/ui/hooks/useLexicon';
 import { t, type Language } from '@/ui/i18n';
 
 /** Clipboard actions offered next to the formatting buttons. */
@@ -39,8 +32,18 @@ export interface RichTextEditorProps {
   readonly style?: React.CSSProperties;
   /** Section title the editing bar is aligned with (defaults to the box top). */
   readonly titleAnchorRef?: RefObject<HTMLElement | null>;
-  /** Learned-word suggestions; omit to keep the editor without word assistance. */
-  readonly wordAssist?: WordAssist;
+  /**
+   * Fixed suggestions (the Conclusion box). When set, the editor answers from
+   * this list only: nothing is learned and nothing is stored, by request.
+   */
+  readonly fixedSuggestions?: readonly string[];
+  /** `column` stacks the suggestions one below the other (the fixed list is long). */
+  readonly suggestionLayout?: 'row' | 'column';
+  /**
+   * Writing language forced on the box (the Windows entry policy: names are
+   * Arabic, measurements and narratives English). Omitted keeps `dir="auto"`.
+   */
+  readonly entryLanguage?: Language;
   readonly onChange: (next: RichText) => void;
 }
 
@@ -66,22 +69,32 @@ function signatureOf(rich: RichText): string {
  * into the string + spans model the rest of the app uses.
  *
  * While the clinician writes, two assistants run over the same flow: every new
- * line is opened with a capital letter, and frequent previously-used words are
- * offered after three typed letters (learned on this device, ranked by use).
+ * line is opened with a capital letter, and the Conclusion box offers the fixed
+ * phrase list from the first typed letter (nothing is learned or stored).
  */
 export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
-  const { value, language, placeholder, ariaLabel, className, style, titleAnchorRef, wordAssist, onChange } =
-    props;
+  const {
+    value,
+    language,
+    placeholder,
+    ariaLabel,
+    className,
+    style,
+    titleAnchorRef,
+    fixedSuggestions,
+    suggestionLayout = 'row',
+    entryLanguage,
+    onChange,
+  } = props;
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastSignature = useRef<string | null>(null);
   const composingRef = useRef(false);
-  const learnedWords = useRef<string[]>([]);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [pasteAssist, setPasteAssist] = useState(false);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [format, setFormat] = useState<TextFormat>(PLAIN_FORMAT);
-  const [suggestions, setSuggestions] = useState<readonly WordSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<readonly string[]>([]);
 
   const writeDom = useCallback((rich: RichText, caret?: { start: number; end: number }) => {
     const editor = editorRef.current;
@@ -103,14 +116,16 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     writeDom(value, caret ?? undefined);
   }, [value, writeDom]);
 
-  // Suggestions follow the caret: the fragment left of it is the prefix.
+  // Suggestions follow the caret: the fragment left of it is the prefix. The
+  // fixed list is the only source — there is no learned vocabulary anymore.
   const refreshSuggestions = useCallback(
     (rich: RichText, caret: number): void => {
-      if (!wordAssist) return;
       const { word } = partialWordBefore(rich.text, caret);
-      setSuggestions(word.length >= SUGGESTION_MIN_PREFIX ? wordAssist.suggest(word) : []);
+      setSuggestions(
+        fixedSuggestions && word.length >= SUGGESTION_MIN_PREFIX ? matchByPrefix(fixedSuggestions, word) : [],
+      );
     },
-    [wordAssist],
+    [fixedSuggestions],
   );
 
   // Track the caret so the toolbar reflects the style under it.
@@ -148,15 +163,7 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     onChange(next);
     const caret = selectionOffsets(editor);
     refreshSuggestions(next, caret ? caret.end : next.text.length);
-    if (wordAssist) {
-      // Learning counts each *completed* word exactly once: the fragment still
-      // being typed is not committed until a separator closes it.
-      const learned = committedWords(next.text);
-      const delta = countDelta(learnedWords.current, learned);
-      learnedWords.current = learned;
-      if (delta.length > 0) wordAssist.record(delta);
-    }
-  }, [onChange, refreshSuggestions, wordAssist, writeDom]);
+  }, [onChange, refreshSuggestions, writeDom]);
 
   const apply = useCallback(
     (action: FormatAction): void => {
@@ -269,7 +276,9 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     <>
       <div
         ref={editorRef}
-        className={`rich-text-editor${className ? ` ${className}` : ''}`}
+        className={`rich-text-editor${className ? ` ${className}` : ''}${
+          entryLanguage === 'en' ? ' is-ltr' : ''
+        }`}
         style={style}
         contentEditable
         suppressContentEditableWarning
@@ -277,7 +286,11 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
         aria-multiline="true"
         aria-label={ariaLabel}
         data-placeholder={placeholder}
-        dir="auto"
+        // The Windows entry policy fixes the writing direction (names Arabic,
+        // measurements and narratives English); every other shell keeps the
+        // content-derived `auto` direction.
+        dir={entryLanguage === 'ar' ? 'rtl' : entryLanguage === 'en' ? 'ltr' : 'auto'}
+        lang={entryLanguage}
         spellCheck
         onInput={sync}
         onKeyDown={handleKeyDown}
@@ -302,6 +315,7 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
           format={format}
           language={language}
           suggestions={suggestions}
+          suggestionLayout={suggestionLayout}
           onAction={apply}
           onEditAction={runEdit}
           onSuggestion={acceptSuggestion}
@@ -395,7 +409,9 @@ export interface FormatToolbarProps {
   readonly onEditAction?: (action: EditAction) => void;
   /** The section title the bar aligns with; `anchor`'s top edge is the fallback. */
   readonly titleAnchorRef?: RefObject<HTMLElement | null>;
-  readonly suggestions?: readonly WordSuggestion[];
+  readonly suggestions?: readonly string[];
+  /** `column` stacks the suggestion chips one below the other. */
+  readonly suggestionLayout?: 'row' | 'column';
   readonly onSuggestion?: (word: string) => void;
   readonly onDismiss?: () => void;
 }
@@ -409,8 +425,8 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Floating editing bar: clipboard tools, text styling, font size — and, one row
- * below it, the learned-word suggestions.
+ * Floating editing bar: clipboard tools (written as words, not icons), text
+ * styling, font size — and, under it, the fixed conclusion suggestions.
  *
  * The whole stack is rendered in a portal with fixed coordinates so it keeps a
  * readable, clickable size while the page itself is CSS-scaled to fit the
@@ -429,6 +445,7 @@ export function FormatToolbar({
   onAction,
   onEditAction,
   suggestions = [],
+  suggestionLayout = 'row',
   onSuggestion,
   onDismiss,
 }: FormatToolbarProps): JSX.Element | null {
@@ -550,43 +567,16 @@ export function FormatToolbar({
     },
   ];
 
-  const editButtons: {
+  // Clipboard tools are written as words, not icons: the clinician reads
+  // "قص / نسخ / لصق" at a glance instead of decoding a glyph.
+  const clipButtons: {
     action: EditAction;
     label: string;
-    content: JSX.Element;
+    text: string;
   }[] = [
-    {
-      action: 'cut',
-      label: t('formatCut', language),
-      content: (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <circle cx="6" cy="6" r="2.6" />
-          <circle cx="6" cy="18" r="2.6" />
-          <path strokeLinecap="round" d="M8.2 7.6 20 19M20 5 8.2 16.4" />
-        </svg>
-      ),
-    },
-    {
-      action: 'copy',
-      label: t('formatCopy', language),
-      content: (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <rect x="9" y="9" width="11" height="11" rx="2" />
-          <path d="M5 15V6a2 2 0 0 1 2-2h9" strokeLinecap="round" />
-        </svg>
-      ),
-    },
-    {
-      action: 'paste',
-      label: t('formatPaste', language),
-      content: (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <rect x="6" y="4" width="12" height="16" rx="2" />
-          <path d="M9 4.5h6v2.5H9z" />
-          <path strokeLinecap="round" d="M9 12h6M9 15.5h4" />
-        </svg>
-      ),
-    },
+    { action: 'cut', label: t('formatCut', language), text: t('cut', language) },
+    { action: 'copy', label: t('formatCopy', language), text: t('copy', language) },
+    { action: 'paste', label: t('formatPaste', language), text: t('paste', language) },
   ];
 
   return createPortal(
@@ -627,7 +617,7 @@ export function FormatToolbar({
           </svg>
         </button>
         <span className="format-divider" aria-hidden="true" />
-        {editButtons.map((button) => (
+        {clipButtons.map((button) => (
           <button
             key={button.action}
             type="button"
@@ -636,7 +626,7 @@ export function FormatToolbar({
             title={button.label}
             onClick={() => onEditAction?.(button.action)}
           >
-            {button.content}
+            <span className="clip-label">{button.text}</span>
           </button>
         ))}
         <span className="format-divider" aria-hidden="true" />
@@ -673,21 +663,21 @@ export function FormatToolbar({
       </div>
       {suggestions.length > 0 && onSuggestion ? (
         <div
-          className="suggestion-bar"
+          className={`suggestion-bar${suggestionLayout === 'column' ? ' is-vertical' : ''}`}
           role="listbox"
           aria-label={t('suggestions', language)}
           onMouseDown={(event) => event.preventDefault()}
         >
-          {suggestions.map((suggestion) => (
+          {suggestions.map((word) => (
             <button
-              key={suggestion.word}
+              key={word}
               type="button"
               role="option"
               aria-selected="false"
               className="suggestion-chip"
-              onClick={() => onSuggestion(suggestion.word)}
+              onClick={() => onSuggestion(word)}
             >
-              {suggestion.word}
+              {word}
             </button>
           ))}
         </div>

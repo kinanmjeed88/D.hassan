@@ -77,6 +77,10 @@ export const STRINGS: Dictionary = {
   formatCut: { en: 'Cut (Ctrl+X)', ar: 'قص (Ctrl+X)' },
   formatCopy: { en: 'Copy (Ctrl+C)', ar: 'نسخ (Ctrl+C)' },
   formatPaste: { en: 'Paste (Ctrl+V)', ar: 'لصق (Ctrl+V)' },
+  /** Visible words on the clipboard buttons (the icons were replaced by text). */
+  cut: { en: 'Cut', ar: 'قص' },
+  copy: { en: 'Copy', ar: 'نسخ' },
+  paste: { en: 'Paste', ar: 'لصق' },
   formatDismiss: { en: 'Hide the editing bar', ar: 'إخفاء شريط التحرير' },
   pasteFallback: {
     en: 'This frame may not read the clipboard directly. Press Ctrl+V (or right-click → Paste) in the box below.',

@@ -15,8 +15,11 @@ export interface SavedFile {
  * Platform boundary. Every shell (browser, Capacitor Android, Electron) provides
  * one implementation, so the UI and core never branch on platform.
  */
+/** The three shells the app runs in: plain browser, Capacitor Android, Electron Windows. */
+export type PlatformKind = 'browser' | 'android' | 'desktop';
+
 export interface PlatformAdapter {
-  readonly kind: 'browser' | 'android' | 'desktop';
+  readonly kind: PlatformKind;
 
   /** Saves a generated report image and reports where it landed. */
   saveExport(fileName: string, bytes: Uint8Array, mimeType: string, doctorName?: string): Promise<SaveResult>;

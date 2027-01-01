@@ -14,7 +14,7 @@ import {
   bodyCapacity,
   requiredBoxHeight,
 } from '@/core/template/layout';
-import { PARAMETER_COLUMNS } from '@/core/template/geometry';
+import { PARAMETER_COLUMNS, FIELD_CORNER_RADIUS } from '@/core/template/geometry';
 import { printedParameterLabel } from '@/data/printed';
 import { clampScale, exportSize, paintTemplate } from '@/core/template/paint';
 import { DEFAULT_CLINIC_PROFILE } from '@/core/clinic';
@@ -87,7 +87,10 @@ function recorder() {
     beginPath: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
+    arcTo: vi.fn(),
+    closePath: vi.fn(),
     stroke: vi.fn(),
+    fill: vi.fn(),
     fillText: vi.fn((text: string) => calls.push(text)),
     measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
     save: vi.fn(),
@@ -593,6 +596,30 @@ describe('paintTemplate', () => {
     expect(calls).toHaveLength(textBlocks.length);
     expect(context.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
     expect(context.fillRect).toHaveBeenCalled();
+  });
+
+  it('gives every framed field oval corners and paints them as filled rings', () => {
+    const layout = templateLayout(sheetReport());
+    const framed = layout.blocks.filter(
+      (block): block is Extract<(typeof layout.blocks)[number], { kind: 'rect' }> =>
+        block.kind === 'rect' && (block.radius ?? 0) > 0,
+    );
+    // Two patient boxes + the parameter table frame + the two free-text boxes.
+    expect(framed).toHaveLength(5);
+    for (const block of framed) expect(block.radius).toBe(FIELD_CORNER_RADIUS);
+    for (const block of framed) {
+      // The radius can never exceed half of the shorter side.
+      expect(block.radius!).toBeLessThanOrEqual(Math.min(block.width, block.height) / 2);
+    }
+
+    const { context } = recorder();
+    paintTemplate(context, layout);
+    const fills = (context.fill as unknown as { mock: { calls: string[][] } }).mock.calls;
+    // One evenodd ring per framed rect: the border band between the outer and
+    // the inset oval — no pointed edge band is painted for them.
+    expect(fills.filter(([rule]) => rule === 'evenodd')).toHaveLength(framed.length);
+    // The corners are traced with arcs.
+    expect(context.arcTo).toHaveBeenCalled();
   });
 
   it('shapes Arabic runs right-to-left', () => {

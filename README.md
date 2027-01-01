@@ -20,22 +20,31 @@ An offline-first echocardiography reporting studio shared by an **Android app** 
 | **Built through GitHub**                         | Four workflows: `ci.yml` (verify), `android.yml` (officially signed release APK), `release-android.yml` (versioned signed APK/AAB release), `desktop.yml` (NSIS installer + portable exe). Artefacts are uploaded to every run.                                                                                                                                    |
 | **App updates (both shells)**                    | One GitHub release contract drives Android and Windows. Android downloads the signed APK and Android's own installer confirms it; the Windows build downloads the NSIS installer through the Electron main process, launches it and quits so the upgrade can replace the binary. All reports and settings survive either path.                                     |
 
-Additional: bilingual UI (English / العربية with RTL), write directly on the printed page with a draggable formatting bar and learned word suggestions from the first typed letter (most-repeated first), privacy switch to omit the patient name from file names, one-click backup/restore.
+Additional: bilingual UI (English / العربية with RTL), write directly on the printed page with a draggable formatting bar and a fixed phrase list for the Conclusion box (offered from the first typed letter; nothing is learned or stored), privacy switch to omit the patient name from file names, one-click backup/restore.
 
 ### Editing model / نموذج التحرير
 
 Editing happens in exactly one way — **"الكتابة على الصفحة" (write on the page)**: the printed
 sheet itself is the editor. The patient grid, measurements and both narrative boxes are typed
-directly onto the page; the classic form workspace is gone. Two floating single-row toolbars
-serve the narrative boxes (formatting + clipboard, learned word suggestions) — both can be
-dragged anywhere on screen, and the suggestions are offered most-repeated word first.
+directly onto the page; the classic form workspace is gone. A single floating toolbar serves the
+narrative boxes (formatting + clipboard, written as words) and it can be dragged anywhere on
+screen. The Conclusion box offers a fixed phrase list from the first typed letter, stacked
+vertically in its written order; no word is ever learned or stored.
 
 Printing and exporting are the only save triggers the clinician needs: pressing either writes
 the report record automatically (no Save button), and printing opens the system print dialog.
 Neither button is ever greyed out — pressing one before the patient's name and age are written
 explains exactly what is missing.
 
-Every entry on the printed sheet is written **from the right**, matching the Arabic document: the patient grid values, the day-first study date and every measurement in `Parameter Values`. Empty measurement cells print nothing at all — the reference's ruled "write-on" line is gone.
+On Android and in the browser every entry keeps its content-derived direction. On **Windows** the
+entry language is fixed by design: the patient name and the referring physician are always written
+in Arabic, while the age, the measurements, the report and the conclusion are always written in
+English — and Arabic-Indic/Persian digits (٠١٢ / ۰۱۲) are folded to Latin digits as they are typed.
+
+The printed sheet itself: all framed fields — the patient boxes, the `Parameter Values` table and
+the two narrative boxes — have oval corners, the conclusion box is one third deeper than the
+signed reference (into the blank tail above the signature band), and the page is always exactly
+one A4 sheet. Empty measurement cells print nothing at all — the reference's ruled "write-on" line is gone.
 
 ### Clinic identity (ترويسة التقرير)
 

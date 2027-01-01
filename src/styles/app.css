@@ -67,7 +67,6 @@
     'Segoe UI', Tahoma, serif;
 
   --topbar-h: 66px;
-  --actions-h: 61px;
 
   /*
    * Device insets (notch, status bar, gesture bar).
@@ -89,7 +88,6 @@
   scroll-padding-top: calc(var(--topbar-h) + var(--safe-top));
   /** Total height of the sticky top bar, including the status-bar inset. */
   --shell-top: calc(var(--topbar-h) + var(--safe-top));
-  --shell-actions: calc(var(--actions-h) + var(--safe-top));
 }
 
 * {
@@ -163,7 +161,8 @@ textarea {
   top: 0;
   z-index: 1300;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  /* brand · (editor actions when a report is open) · tools · nav. */
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 18px;
   height: var(--shell-top);
@@ -682,56 +681,28 @@ textarea {
 }
 
 /*
- * ---- persistent action bar (single line, always visible) ----------
- * Rendered twice by the editor: once at the top of the page and once after the
- * last card. Both copies stick directly under the top bar, so save and export
- * are one click away no matter where the page is scrolled to.
+ * ---- editor actions merged into the top bar ------------------------
+ * Back, save-state, export and print live in the top bar itself: one bar,
+ * no second row. The group is a plain flex row sized by its content, so the
+ * top bar's grid keeps the brand on the flexible column and the tools on the
+ * fixed ones.
  */
-.action-bar {
-  position: sticky;
-  top: var(--shell-top);
-  z-index: 1300;
+.editor-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: var(--actions-h);
-  padding: 10px calc(12px + var(--safe-right)) 10px calc(12px + var(--safe-left));
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: saturate(160%) blur(12px);
-  border: 1px solid var(--ink-100);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-  /* One line, always: the row scrolls sideways rather than wrapping. */
-  flex-wrap: nowrap;
+  min-width: 0;
   white-space: nowrap;
 }
 
-.action-bar > * {
-  flex: 0 0 auto;
-}
-
-.action-bar .spacer + * {
-  margin-inline-start: auto;
-}
-
-.action-bar::-webkit-scrollbar {
-  height: 5px;
-}
-
-.action-bar::-webkit-scrollbar-thumb {
+.editor-actions .spacer {
+  align-self: center;
+  width: 1px;
+  height: 22px;
   background: var(--ink-200);
-  border-radius: 999px;
+  margin: 0 2px;
 }
 
-.action-bar .spacer {
-  flex: 1 1 auto;
-  min-width: 8px;
-}
-
-/* Download-arrow icon button (image export) — compact square slot. */
 .export-image-button {
   display: inline-flex;
   align-items: center;
@@ -742,7 +713,7 @@ textarea {
 }
 
 .export-image-button svg,
-.action-bar .icon-button svg {
+.editor-actions .icon-button svg {
   width: 19px;
   height: 19px;
 }
@@ -792,10 +763,7 @@ textarea {
   width: 100%;
   max-width: 900px;
   min-width: 0;
-  max-width: min(
-    900px,
-    calc((100svh - var(--shell-top) - var(--actions-h) - 44px - var(--safe-bottom)) * 210 / 297)
-  );
+  max-width: min(900px, calc((100svh - var(--shell-top) - 44px - var(--safe-bottom)) * 210 / 297));
 }
 .sheet-frame {
   width: 100%;
@@ -1186,6 +1154,23 @@ input[dir='auto'] {
     padding: calc(var(--safe-top) + 12px) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
   }
 
+  /* The merged editor actions wrap onto their own top-bar row on phones. */
+  .editor-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .editor-actions .spacer {
+    display: none;
+  }
+
+  /* Brand and the icon tools stay together on the first row. */
+  .header-tools {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
   .topnav {
     grid-column: 1/-1;
     flex-wrap: wrap;
@@ -1211,13 +1196,6 @@ input[dir='auto'] {
     grid-template-areas: 'date' 'name' 'summary' 'updated';
     gap: 4px;
   }
-
-  .action-bar {
-    position: sticky;
-    top: 0;
-    border-radius: 0;
-    margin: -14px -14px 0;
-  }
 }
 
 @media print {
@@ -1228,7 +1206,6 @@ input[dir='auto'] {
    */
   .topbar,
   .searchbar,
-  .action-bar,
   .editor-grid,
   .editor-float-stack,
   .toast,
@@ -1674,6 +1651,17 @@ input[dir='auto'] {
   cursor: grabbing;
 }
 
+/* Clipboard tools are written as words (قص / نسخ / لصق), not icons. */
+.format-button.is-clip {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .format-button:hover {
   background: var(--ink-50);
 }
@@ -1709,7 +1697,12 @@ input[dir='auto'] {
   background: var(--ink-100);
 }
 
-/* Learned-word suggestions: one scrollable row directly under the editing bar. */
+/*
+ * Suggestion chips under the editing bar.
+ *
+ * The fixed conclusion phrases are long, so they stack vertically: one phrase
+ * per row, the whole list scrollable when it does not fit the screen.
+ */
 .suggestion-bar {
   display: flex;
   flex-wrap: nowrap;
@@ -1721,6 +1714,22 @@ input[dir='auto'] {
   box-shadow: var(--shadow-lg);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+/* Vertical stack: the fixed list in its written order, top to bottom. */
+.suggestion-bar.is-vertical {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  max-height: min(46vh, 340px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.suggestion-bar.is-vertical .suggestion-chip {
+  max-width: none;
+  flex: 0 0 auto;
+  text-align: start;
 }
 
 .suggestion-bar::-webkit-scrollbar {

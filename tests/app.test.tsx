@@ -17,11 +17,14 @@ async function fillPatientIdentity(name: string, age: string): Promise<void> {
  * This is the closest verification to launching the packaged app that the
  * sandbox supports (no browser/emulator is available here).
  */
-function installPlatform(): { exported: Uint8Array[]; print: ReturnType<typeof vi.fn> } {
+function installPlatform(kind: 'browser' | 'desktop' = 'browser'): {
+  exported: Uint8Array[];
+  print: ReturnType<typeof vi.fn>;
+} {
   const exported: Uint8Array[] = [];
   const print = vi.fn(async () => undefined);
   const platform: PlatformAdapter = {
-    kind: 'browser',
+    kind,
     saveExport: vi.fn(async (_name: string, bytes: Uint8Array) => {
       exported.push(bytes);
       return { location: 'Downloads' };
@@ -109,7 +112,7 @@ describe('App', () => {
 
     // The buttons stay pressable — pressing them early explains what is missing.
     const prints = await screen.findAllByRole('button', { name: 'Print' });
-    expect(prints).toHaveLength(2);
+    expect(prints).toHaveLength(1);
     for (const button of prints) expect(button).toBeEnabled();
     await userEvent.click(prints[0]!);
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Enter the patient name and age first.');
@@ -134,7 +137,7 @@ describe('App', () => {
     expect(print).toHaveBeenCalledOnce();
   });
 
-  it('keeps print and export on one always-visible row, twice on the page', async () => {
+  it('keeps print and export in the one merged top-bar toolbar', async () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
     await userEvent.click(
@@ -142,14 +145,45 @@ describe('App', () => {
     );
     await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
 
+    // The editor actions live in the top bar: exactly one toolbar, no second
+    // row under the page.
     const toolbars = screen.getAllByRole('toolbar');
-    expect(toolbars).toHaveLength(2);
-    for (const toolbar of toolbars) {
-      // One line: every action button lives in the same row element.
-      expect(within(toolbar).getByRole('button', { name: 'Print' })).toBeInTheDocument();
-      expect(within(toolbar).getAllByRole('button', { name: /Export image/ })).toHaveLength(1);
-      expect(within(toolbar).queryByRole('button', { name: 'Save' })).toBeNull();
-    }
+    expect(toolbars).toHaveLength(1);
+    expect(toolbars[0]!.closest('.topbar')).not.toBeNull();
+    const toolbar = within(toolbars[0]!);
+    expect(toolbar.getByRole('button', { name: 'Print' })).toBeInTheDocument();
+    expect(toolbar.getAllByRole('button', { name: /Export image/ })).toHaveLength(1);
+    expect(toolbar.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(toolbar.getByRole('button', { name: /Back/ })).toBeInTheDocument();
+  });
+
+  it('on Windows writes the name in Arabic and folds every digit field to Latin', async () => {
+    installPlatform('desktop');
+    render(<App />);
+    await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
+    await userEvent.click(
+      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
+    );
+    await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
+
+    // The entry direction is fixed, not content-derived.
+    expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByLabelText('Age')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByLabelText('Report')).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByLabelText('Conclusion')).toHaveAttribute('dir', 'ltr');
+
+    // Arabic-Indic digits are folded to Latin digits as they are typed.
+    fireEvent.change(screen.getByLabelText('Age'), { target: { value: '٥٤' } });
+    expect(screen.getByLabelText('Age')).toHaveValue('54');
+    fireEvent.change(screen.getByLabelText('LVEF'), { target: { value: '٣٦' } });
+    expect(screen.getByLabelText('LVEF')).toHaveValue('36');
+
+    // And the conclusion answers from the fixed phrase list.
+    const conclusion = screen.getByLabelText('Conclusion');
+    fireEvent.focus(conclusion);
+    conclusion.append(document.createTextNode('N'));
+    fireEvent.input(conclusion);
+    expect(screen.getByRole('listbox', { name: 'Word suggestions' })).toBeInTheDocument();
   });
 
   it('opens directly on the editable sheet with its fill-in fields', async () => {

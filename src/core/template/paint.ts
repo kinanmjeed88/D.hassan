@@ -18,7 +18,11 @@ export interface Canvas2D {
   beginPath(): void;
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
+  /** Rounded corners: the oval frames are traced with `arcTo` and filled. */
+  arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
+  closePath(): void;
   stroke(): void;
+  fill(fillRule?: CanvasFillRule): void;
   fillText(text: string, x: number, y: number, maxWidth?: number): void;
   measureText(text: string): { width: number };
   save(): void;
@@ -111,30 +115,75 @@ function paintBlock(context: Canvas2D, block: TemplateLayout['blocks'][number], 
 }
 
 function paintRect(context: Canvas2D, block: RectBlock): void {
-  if (block.fill) {
-    context.fillStyle = block.fill;
-    context.fillRect(block.x, block.y, block.width, block.height);
-  }
-  if (!block.stroke) return;
-  // Strokes are centred on the path, which would smear a 3 px border over 5 px
-  // and make it blurry at 1×. Painting the four sides as integer-edge rectangles
-  // keeps every border exactly as wide as the reference sheet, and the rect's
-  // bounds stay the outer edge of the rule.
-  const weight = Math.max(1, Math.round(block.lineWidth ?? 2));
-  // `width`/`height` are outer extents, so the trailing rules sit one pixel
-  // inside the far edge to keep the band the measured thickness.
   const x0 = Math.round(block.x);
   const y0 = Math.round(block.y);
   const x1 = Math.round(block.x + block.width);
   const y1 = Math.round(block.y + block.height);
+  // Oval corners: the radius never exceeds half of the shorter side, so a
+  // small cell can never fold into itself.
+  const radius = Math.max(0, Math.min(block.radius ?? 0, Math.floor(Math.min(x1 - x0, y1 - y0) / 2)));
+
+  if (block.fill) {
+    context.fillStyle = block.fill;
+    if (radius > 0) {
+      context.beginPath();
+      traceRoundedRect(context, x0, y0, x1 - x0, y1 - y0, radius);
+      context.fill();
+    } else {
+      context.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+  if (!block.stroke) return;
+  context.fillStyle = block.stroke;
+  if (radius > 0) {
+    // Strokes are centred on the path, which would smear the border and blur it
+    // at 1×. The band is filled instead: the outer oval minus the inset oval
+    // (`evenodd`), so every side — corners included — stays exactly as wide as
+    // the measured rule and the rect's bounds stay the outer edge of it.
+    const weight = Math.max(1, Math.round(block.lineWidth ?? 2));
+    context.beginPath();
+    traceRoundedRect(context, x0, y0, x1 - x0, y1 - y0, radius);
+    traceRoundedRect(
+      context,
+      x0 + weight,
+      y0 + weight,
+      x1 - x0 - 2 * weight,
+      y1 - y0 - 2 * weight,
+      radius - weight,
+    );
+    context.fill('evenodd');
+    return;
+  }
+  // Pointed fallback (unchanged): painting the four sides as integer-edge
+  // rectangles keeps every border exactly as wide as the reference sheet.
+  const weight = Math.max(1, Math.round(block.lineWidth ?? 2));
+  // `width`/`height` are outer extents, so the trailing rules sit one pixel
+  // inside the far edge to keep the band the measured thickness.
   const edges: [number, number, number, number][] = [
     [x0, y0, x1 - x0, weight],
     [x0, y1 - weight, x1 - x0, weight],
     [x0, y0, weight, y1 - y0],
     [x1 - weight, y0, weight, y1 - y0],
   ];
-  context.fillStyle = block.stroke;
   for (const [x, y, width, height] of edges) context.fillRect(x, y, width, height);
+}
+
+/** Traces a rounded rectangle (clockwise) as the current sub-path. */
+function traceRoundedRect(
+  context: Canvas2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, Math.floor(Math.min(width, height) / 2)));
+  context.moveTo(x + r, y);
+  context.arcTo(x + width, y, x + width, y + height, r);
+  context.arcTo(x + width, y + height, x, y + height, r);
+  context.arcTo(x, y + height, x, y, r);
+  context.arcTo(x, y, x + width, y, r);
+  context.closePath();
 }
 
 function paintLine(context: Canvas2D, block: LineBlock): void {

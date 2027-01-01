@@ -24,7 +24,9 @@ import {
   printPixels,
 } from '@/core/template/geometry';
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
-import type { WordAssist } from '@/ui/hooks/useLexicon';
+import { toLatinDigits } from '@/core/digits';
+import { FIXED_CONCLUSION_SUGGESTIONS } from '@/data/conclusions';
+import type { PlatformKind } from '@/platform/types';
 import type { Language } from '@/ui/i18n';
 
 const EDITOR_FONT_PX = 16;
@@ -141,8 +143,12 @@ export interface EditableSheetProps {
   readonly onFindingChange: (fieldId: string, value: string) => void;
   /** Formatted narrative edits; scoped to the Report and Conclusion boxes. */
   readonly onNarrativeChange: (key: NarrativeKey, next: RichText) => void;
-  /** Learned-word suggestions for the two narrative editors. */
-  readonly wordAssist?: WordAssist;
+  /**
+   * Current shell. Windows fixes the entry language of the identity and
+   * measurement fields (names Arabic, values and narratives English) — a
+   * request that applies to the desktop build only.
+   */
+  readonly platformKind?: PlatformKind;
 }
 
 /**
@@ -169,10 +175,19 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
     onPatientChange,
     onFindingChange,
     onNarrativeChange,
-    wordAssist,
+    platformKind,
   } = props;
 
   const nameProps = usePatientName(report.patient.name);
+  // Windows-only entry policy (by request): the patient name and the referring
+  // physician are always Arabic, while the age, the measurements and both
+  // narratives are always English. Android keeps the content-derived direction.
+  const desktop = platformKind === 'desktop';
+  /** Identity fields are written from the right in Arabic. */
+  const isArabicEntry = (key: HotspotKey): boolean => key === 'patient.name' || key === 'patient.referredBy';
+  /** Age and measurements are captured in English digits. */
+  const isLatinEntry = (key: HotspotKey, kind: 'patient' | 'parameter'): boolean =>
+    key === 'patient.age' || kind === 'parameter';
   const frameRef = useRef<HTMLDivElement>(null);
   const reportTitleRef = useRef<HTMLSpanElement | null>(null);
   const conclusionTitleRef = useRef<HTMLSpanElement | null>(null);
@@ -254,15 +269,18 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
   const setCell = useCallback(
     (key: HotspotKey, value: string) => {
       if (key.startsWith('field.')) {
-        onFindingChange(key.slice('field.'.length), value);
+        // Windows-only: measurements are captured in English digits, so an
+        // Arabic-Indic or Persian digit typed on the keyboard is folded to the
+        // Western form before it is stored (and printed).
+        onFindingChange(key.slice('field.'.length), desktop ? toLatinDigits(value) : value);
         return;
       }
       if (key === 'patient.name') onPatientChange({ name: value });
-      else if (key === 'patient.age') onPatientChange({ age: value });
+      else if (key === 'patient.age') onPatientChange({ age: desktop ? toLatinDigits(value) : value });
       else if (key === 'patient.referredBy') onPatientChange({ referredBy: value });
       else if (key === 'patient.studyDate') onPatientChange({ studyDate: value });
     },
-    [onFindingChange, onPatientChange],
+    [desktop, onFindingChange, onPatientChange],
   );
 
   // One reader for both layers: the printed value and the input agree by
@@ -307,6 +325,14 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         {hotspots.cells.map((cell) => {
           const value = cellValue(cell.key);
           const showUnit = cell.unit && value.trim() && !value.trimEnd().endsWith(cell.unit);
+          // Windows-only entry policy: the patient name and the referring
+          // physician are always written in Arabic (right-to-left), while the
+          // age and the measurements are always written in English (digits
+          // left-to-right). Every other shell keeps the content-derived `auto`
+          // direction, so Arabic, Latin and digits all behave the same way as
+          // the printed sheet instead of being forced either way.
+          const arabicEntry = desktop && isArabicEntry(cell.key);
+          const latinEntry = desktop && isLatinEntry(cell.key, cell.kind);
           return (
             <div key={cell.key} className="sheet-entry" style={textStyle(cell.box)}>
               <input
@@ -317,10 +343,8 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
                 aria-label={cell.label}
                 style={cell.key === 'patient.age' ? { textAlign: 'right' } : undefined}
                 inputMode={cell.key === 'patient.age' ? 'numeric' : 'text'}
-                // `dir="auto"` lets the browser derive the paragraph direction from the
-                // first strong character, so Arabic, Latin and digits all behave the
-                // same way as the printed sheet instead of being forced LTR.
-                dir="auto"
+                dir={arabicEntry ? 'rtl' : latinEntry ? 'ltr' : 'auto'}
+                lang={arabicEntry ? 'ar' : latinEntry ? 'en' : undefined}
                 data-kind={cell.kind}
                 // Keep the ISO date intact across editor modes.
                 type={cell.key === 'patient.studyDate' ? 'date' : 'text'}
@@ -356,7 +380,8 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           value={narrativeRichText(report, 'report')}
           language={language}
           titleAnchorRef={reportTitleRef}
-          wordAssist={wordAssist}
+          // Windows-only: the report body is always written in English.
+          entryLanguage={desktop ? 'en' : undefined}
           ariaLabel={language === 'ar' ? 'التقرير' : 'Report'}
           placeholder={language === 'ar' ? 'اكتب التقرير هنا…' : 'Type the report here…'}
           onChange={(next) => onNarrativeChange('report', next)}
@@ -368,7 +393,13 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
           value={narrativeRichText(report, 'conclusion')}
           language={language}
           titleAnchorRef={conclusionTitleRef}
-          wordAssist={wordAssist}
+          // Windows-only: the conclusion body is always written in English.
+          entryLanguage={desktop ? 'en' : undefined}
+          // The fixed phrase list is the conclusion's only assistant: no word
+          // is learned or stored, and the chips stack vertically so the long
+          // phrases stay readable.
+          fixedSuggestions={FIXED_CONCLUSION_SUGGESTIONS}
+          suggestionLayout="column"
           ariaLabel={language === 'ar' ? 'الاستنتاج' : 'Conclusion'}
           placeholder={language === 'ar' ? 'الاستنتاج…' : 'Conclusion…'}
           onChange={(next) => onNarrativeChange('conclusion', next)}
