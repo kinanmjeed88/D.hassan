@@ -43,7 +43,11 @@ export function createRecorderContext(): Record<string, unknown> {
     beginPath: () => calls.push('beginPath'),
     moveTo: (x: number, y: number) => calls.push(`moveTo ${x} ${y}`),
     lineTo: (x: number, y: number) => calls.push(`lineTo ${x} ${y}`),
+    arcTo: (x1: number, y1: number, x2: number, y2: number, r: number) =>
+      calls.push(`arcTo ${x1} ${y1} ${x2} ${y2} ${r}`),
+    closePath: () => calls.push('closePath'),
     stroke: () => calls.push('stroke'),
+    fill: (fillRule?: string) => calls.push(`fill ${fillRule ?? 'nonzero'}`),
     fillText: (text: string, x: number, y: number) => calls.push(`fillText ${text} ${x} ${y}`),
     drawImage: () => calls.push('drawImage'),
     measureText: (text: string) => ({ width: text.length * 6 }),

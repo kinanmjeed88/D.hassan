@@ -17,6 +17,7 @@ import type { TextSpec } from './geometry';
 import {
   ARABIC_STACK,
   BOX_BORDER_WEIGHT,
+  FIELD_CORNER_RADIUS,
   BOX_GAP,
   BOX_CAPACITY,
   RESIZE,
@@ -91,6 +92,11 @@ export interface RectBlock {
   readonly stroke?: string;
   readonly lineWidth?: number;
   readonly fill?: string;
+  /**
+   * Corner rounding of the frame's outer edge, in template px. `0`/omitted
+   * keeps the pointed corners of the measured reference sheet.
+   */
+  readonly radius?: number;
 }
 
 export interface LineBlock {
@@ -190,6 +196,8 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     height: reportHeight,
     stroke: INK,
     lineWidth: BOX_BORDER_WEIGHT,
+    // Oval corners on every framed field, by request.
+    radius: FIELD_CORNER_RADIUS,
   };
   blocks.push(reportBox);
   const body = bodyTextBlocks(narrativeRichText(report, 'report'), reportBox);
@@ -209,6 +217,7 @@ export function templateLayout(report: EchoReport, options: TemplateLayoutOption
     height: conclusionHeight,
     stroke: INK,
     lineWidth: BOX_BORDER_WEIGHT,
+    radius: FIELD_CORNER_RADIUS,
   };
   blocks.push(conclusionBox);
   const summary = bodyTextBlocks(narrativeRichText(report, 'conclusion'), conclusionBox);
@@ -364,6 +373,7 @@ function patientGridBlocks(report: EchoReport, hideValues = false): LayoutBlock[
       height: bottom - top + 1,
       stroke: INK,
       lineWidth: RULE_THIN,
+      radius: FIELD_CORNER_RADIUS,
     });
     blocks.push({
       kind: 'line',
@@ -501,6 +511,7 @@ function parameterTableBlocks(report: EchoReport): LayoutBlock[] {
     height: bottom - top + 1,
     stroke: INK,
     lineWidth: PARAMETER_TABLE.borderWeight,
+    radius: FIELD_CORNER_RADIUS,
   });
   // Horizontal rules: the frame already draws the outer two.
   for (const y of rows.slice(1, -1)) {

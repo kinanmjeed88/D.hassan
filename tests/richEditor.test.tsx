@@ -9,6 +9,7 @@ import {
   setSelectionOffsets,
 } from '@/ui/richTextDom';
 import { PLAIN_FORMAT, richTextOf, type RichText } from '@/core/richText';
+import { FIXED_CONCLUSION_SUGGESTIONS } from '@/data/conclusions';
 
 /** Selects `[start, end)` of the editor's text, the way a mouse drag would. */
 function select(root: HTMLElement, start: number, end: number): void {
@@ -206,45 +207,71 @@ describe('rich text editor', () => {
     expect(readRichText(editor).text).toBe('Normal lv size\n\n');
   });
 
-  it('offers learned words while a fragment is typed and inserts the chosen one', () => {
-    const suggest = vi.fn((prefix: string) =>
-      prefix === 'regu'
-        ? [
-            { word: 'regurgitation', count: 4 },
-            { word: 'regurgitant', count: 2 },
-          ]
-        : [],
-    );
-    const record = vi.fn();
+  it('offers the fixed conclusion phrases from the first typed letter, in list order', () => {
     const view = render(
       <RichTextEditor
         value={richTextOf('')}
         language="en"
-        placeholder="Report findings"
-        ariaLabel="Report"
-        wordAssist={{ suggest, record }}
+        placeholder="Conclusion"
+        ariaLabel="Conclusion"
+        fixedSuggestions={FIXED_CONCLUSION_SUGGESTIONS}
+        suggestionLayout="column"
         onChange={vi.fn()}
       />,
     );
-    const editor = screen.getByLabelText('Report');
+    const editor = screen.getByLabelText('Conclusion');
     fireEvent.focus(editor);
-    editor.append(document.createTextNode('mild regu'));
+    editor.append(document.createTextNode('m'));
     fireEvent.input(editor);
-    select(editor, 9, 9);
+    select(editor, 1, 1);
 
-    // The bar sits under the editing bar as a list of tappable words.
+    // One typed letter is enough. The chips keep the data file's order — no
+    // alphabetical re-sort — and stack vertically so long phrases stay readable.
     const bar = screen.getByRole('listbox', { name: 'Word suggestions' });
+    expect(bar.classList.contains('is-vertical')).toBe(true);
     const words = within(bar).getAllByRole('option');
-    expect(words.map((option) => option.textContent)).toEqual(['regurgitation', 'regurgitant']);
+    expect(words.map((option) => option.textContent)).toEqual([
+      'Moderate LV systolic dysfunction',
+      'Mild LV systolic dysfunction',
+      'Mild LVH',
+    ]);
 
-    fireEvent.click(words[0]!);
-    // The suggestion replaces the fragment under the caret; the line-start
-    // capitalisation has already opened the sentence.
-    expect(editor.textContent).toBe('Mild regurgitation');
-    // Learning counts the completed word once, never the fragment being typed.
-    expect(record).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenCalledWith(['mild']);
+    fireEvent.click(words[1]!);
+    // The chosen phrase replaces the fragment under the caret.
+    expect(editor.textContent).toBe('Mild LV systolic dysfunction');
     view.unmount();
+  });
+
+  it('offers nothing once the typed fragment can no longer start a fixed phrase', () => {
+    const view = render(
+      <RichTextEditor
+        value={richTextOf('')}
+        language="en"
+        placeholder="Conclusion"
+        ariaLabel="Conclusion"
+        fixedSuggestions={FIXED_CONCLUSION_SUGGESTIONS}
+        onChange={vi.fn()}
+      />,
+    );
+    const editor = screen.getByLabelText('Conclusion');
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('Mild LVH'));
+    fireEvent.input(editor);
+    select(editor, 8, 8);
+
+    // The completed phrase is never offered again, and 'LVH' starts no other one.
+    expect(screen.queryByRole('listbox')).toBeNull();
+    view.unmount();
+  });
+
+  it('keeps the report box free of suggestions entirely', () => {
+    const { editor } = renderEditor(richTextOf(''));
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('m'));
+    fireEvent.input(editor);
+    select(editor, 1, 1);
+
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('keeps cut, copy, paste and both size steps in the editing bar', () => {
@@ -257,6 +284,10 @@ describe('rich text editor', () => {
     expect(screen.getByRole('button', { name: 'Enlarge selected text' })).toBeInTheDocument();
     // The dismiss ✕ always keeps its own slot at the end of the bar.
     expect(screen.getByRole('button', { name: 'Hide the editing bar' })).toBeInTheDocument();
+    // The clipboard tools are written as words, not icons.
+    expect(screen.getByRole('button', { name: 'Cut (Ctrl+X)' })).toHaveTextContent('Cut');
+    expect(screen.getByRole('button', { name: 'Copy (Ctrl+C)' })).toHaveTextContent('Copy');
+    expect(screen.getByRole('button', { name: 'Paste (Ctrl+V)' })).toHaveTextContent('Paste');
   });
 
   it('shows the formatting toolbar only while the box is focused', () => {

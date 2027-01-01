@@ -1,10 +1,13 @@
 import { openDB, deleteDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { parseReport, type EchoReport } from '@/core/report';
-import type { LexiconEntry } from '@/core/lexicon';
 
 export const DATABASE_NAME = 'echo-report-studio';
-/** v2 adds the learned-word store (`lexicon`). */
-export const DATABASE_VERSION = 2;
+/**
+ * v3 removes the learned-word store (`lexicon`): suggestions are the fixed
+ * conclusion list only, so nothing word-like is persisted any more. Upgrading
+ * from v1/v2 deletes the leftover store together with its contents.
+ */
+export const DATABASE_VERSION = 3;
 
 export interface SettingRecord {
   key: string;
@@ -25,10 +28,6 @@ interface StudioSchema extends DBSchema {
     key: string;
     value: SettingRecord;
   };
-  lexicon: {
-    key: string;
-    value: LexiconEntry;
-  };
 }
 
 export type StudioDatabase = IDBPDatabase<StudioSchema>;
@@ -37,7 +36,7 @@ let databasePromise: Promise<StudioDatabase> | null = null;
 
 export function openStudioDatabase(): Promise<StudioDatabase> {
   databasePromise ??= openDB<StudioSchema>(DATABASE_NAME, DATABASE_VERSION, {
-    upgrade(database) {
+    upgrade(database, oldVersion) {
       if (!database.objectStoreNames.contains('reports')) {
         const store = database.createObjectStore('reports', { keyPath: 'id' });
         store.createIndex('by-study-date', 'patient.studyDate');
@@ -49,9 +48,13 @@ export function openStudioDatabase(): Promise<StudioDatabase> {
       if (!database.objectStoreNames.contains('settings')) {
         database.createObjectStore('settings', { keyPath: 'key' });
       }
-      // v1 → v2: the learned-word store used by the narrative suggestions.
-      if (!database.objectStoreNames.contains('lexicon')) {
-        database.createObjectStore('lexicon', { keyPath: 'word' });
+      // v1/v2 → v3: the learned-word store is gone by design — the app no
+      // longer learns or keeps any vocabulary. Dropping the store also erases
+      // the words an older build had already saved. (The store name is typed
+      // against the v3 schema, so it is checked dynamically.)
+      const storeNames = database.objectStoreNames as unknown as { contains(name: string): boolean };
+      if (oldVersion > 0 && storeNames.contains('lexicon')) {
+        (database.deleteObjectStore as (name: string) => void)('lexicon');
       }
     },
   });
@@ -134,42 +137,6 @@ export class SettingsRepository {
     const tx = db.transaction('settings', 'readwrite');
     await Promise.all([
       ...Object.entries(values).map(([key, value]) => tx.store.put({ key, value })),
-      tx.done,
-    ]);
-  }
-}
-
-/**
- * Persistence for the learned word frequencies.
- *
- * Counts are additive: the editor reports only the words that were newly used
- * and the repository merges them into the stored totals, so no caller can ever
- * lose history by racing another write.
- */
-export class LexiconRepository {
-  constructor(private readonly db: () => Promise<StudioDatabase> = openStudioDatabase) {}
-
-  async list(): Promise<LexiconEntry[]> {
-    const db = await this.db();
-    return db.getAll('lexicon');
-  }
-
-  /** Increments each word's usage (repeated entries count repeatedly). */
-  async record(words: readonly string[], now: number = Date.now()): Promise<void> {
-    if (words.length === 0) return;
-    const totals = new Map<string, number>();
-    for (const word of words) totals.set(word, (totals.get(word) ?? 0) + 1);
-    const db = await this.db();
-    const tx = db.transaction('lexicon', 'readwrite');
-    await Promise.all([
-      ...[...totals].map(async ([word, extra]) => {
-        const current = await tx.store.get(word);
-        await tx.store.put({
-          word,
-          count: (current?.count ?? 0) + extra,
-          lastUsed: Math.max(now, current?.lastUsed ?? 0),
-        });
-      }),
       tx.done,
     ]);
   }

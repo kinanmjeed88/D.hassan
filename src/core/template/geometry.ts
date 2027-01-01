@@ -248,15 +248,19 @@ export const SECTION_HEADINGS = {
 
 /** Boxed free-text areas. Both are resizable by the clinician. */
 /**
- * Extents of the two free-text boxes on the reference sheet, measured to the
- * outer edge of their 3 px border. `height` therefore includes both rules, which
- * is what the resize handle moves and what the Word export reproduces.
+ * Extents of the two free-text boxes on the sheet. `height` includes both rules
+ * of the border (outer edge), which is what the resize handle moves.
+ *
+ * The conclusion box was deepened by request (206 → 306 px, ≈ +15 mm) into the
+ * blank tail of the sheet: the report box keeps its measured height, the
+ * signature band keeps ≈ 26 mm of clear paper below the box, and the page
+ * stays exactly one A4 sheet.
  */
 export const NARRATIVE_BOXES = {
   // Measured inclusive extents: x87–1298 (1212 px), report y865–1417 (553 px),
-  // conclusion y1481–1686 (206 px).
+  // conclusion y1481–1786 (306 px after the requested deepening).
   report: { x: 87, y: 865, width: 1212, height: 553 },
-  conclusion: { x: 87, y: 1481, width: 1212, height: 206 },
+  conclusion: { x: 87, y: 1481, width: 1212, height: 306 },
 } as const;
 
 /** Vertical gap between a heading baseline and its box top. */
@@ -270,6 +274,16 @@ export const HEADING_TO_BOX_GAP = {
  * (The header rule is 3 px too; the grid and table rules are 2 px.)
  */
 export const BOX_BORDER_WEIGHT = 3;
+
+/**
+ * Corner rounding of every framed field on the sheet — the two patient boxes,
+ * the parameter table frame and the two free-text boxes (by request the printed
+ * corners are oval, not pointed).
+ *
+ * In template pixels (26 px ≈ 3.9 mm) and applied to the *outer* corner of each
+ * frame; the inner cell rules stay straight.
+ */
+export const FIELD_CORNER_RADIUS = 26;
 
 /** Shortest box the drag handle (or a clamp) may produce. */
 const RESIZE_MIN = 80;
@@ -339,7 +353,7 @@ export const CONTENT_BOTTOM = FOOTER.top;
 /**
  * Total height the two narrative boxes may occupy together.
  *
- * The default split (553 + 206) already fills it to the pixel, so enlarging one
+ * The default split (553 + 306) already fills it to the pixel, so enlarging one
  * box always shrinks the other — the page never grows.
  */
 export const BOX_CAPACITY = CONTENT_BOTTOM - BOX_GAP - NARRATIVE_BOXES.report.y;

@@ -47,6 +47,7 @@ function mount(overrides: Partial<React.ComponentProps<typeof EditableSheet>> = 
 }
 
 const firstArg = <T,>(mock: Spy): T => mock.mock.calls[0]![0] as T;
+const lastArg = <T,>(mock: Spy): T => mock.mock.calls[mock.mock.calls.length - 1]![0] as T;
 const firstArgTuple = <T extends unknown[]>(mock: Spy): T => mock.mock.calls[0] as unknown as T;
 const lastArgTuple = <T extends unknown[]>(mock: Spy): T =>
   mock.mock.calls[mock.mock.calls.length - 1] as unknown as T;
@@ -127,6 +128,53 @@ describe('EditableSheet', () => {
     expect(name.getAttribute('dir')).toBe('auto');
     fireEvent.change(name, { target: { value: 'أحمد علي' } });
     expect(firstArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد علي');
+  });
+
+  it('on Windows fixes the entry direction and language of the identity fields', () => {
+    mount({ platformKind: 'desktop' });
+    const name = screen.getByLabelText('Patient name');
+    const doctor = screen.getByLabelText('Referring physician');
+    const age = screen.getByLabelText('Age');
+    const lvef = screen.getByLabelText('LVEF');
+    // Names are always written in Arabic; the age and measurements in English.
+    expect(name).toHaveAttribute('dir', 'rtl');
+    expect(name).toHaveAttribute('lang', 'ar');
+    expect(doctor).toHaveAttribute('dir', 'rtl');
+    expect(doctor).toHaveAttribute('lang', 'ar');
+    expect(age).toHaveAttribute('dir', 'ltr');
+    expect(age).toHaveAttribute('lang', 'en');
+    expect(lvef).toHaveAttribute('dir', 'ltr');
+    expect(lvef).toHaveAttribute('lang', 'en');
+  });
+
+  it('on Windows folds Arabic digits in the age and measurements to Latin', () => {
+    const props = mount({ platformKind: 'desktop' });
+    fireEvent.change(screen.getByLabelText('Age'), { target: { value: '٥٤' } });
+    expect(firstArg<{ age: string }>(props.onPatientChange).age).toBe('54');
+    fireEvent.change(screen.getByLabelText('LVEF'), { target: { value: '٣٦' } });
+    expect(props.onFindingChange).toHaveBeenCalledWith('lvef', '36');
+    // Names are not digit-folded: whatever is typed there is kept as typed.
+    fireEvent.change(screen.getByLabelText('Patient name'), { target: { value: 'أحمد ٥' } });
+    expect(lastArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد ٥');
+  });
+
+  it('offers the fixed conclusion list in the sheet and none in the report', () => {
+    mount();
+    const conclusion = screen.getByLabelText('Conclusion');
+    fireEvent.focus(conclusion);
+    conclusion.append(document.createTextNode('h'));
+    fireEvent.input(conclusion);
+    const bar = screen.getByRole('listbox', { name: 'Word suggestions' });
+    const words = Array.from(bar.querySelectorAll('button')).map((chip) => chip.textContent);
+    expect(words).toEqual(['Hypertensive heart disease', 'High probability of pulmonary hypertension']);
+
+    // The report box stays suggestion-free.
+    fireEvent.blur(conclusion);
+    const report = screen.getByLabelText('Report');
+    fireEvent.focus(report);
+    report.append(document.createTextNode('h'));
+    fireEvent.input(report);
+    expect(screen.queryByRole('listbox', { name: 'Word suggestions' })).toBeNull();
   });
 
   it('keeps the report and conclusion text visible while typing', () => {

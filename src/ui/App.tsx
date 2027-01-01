@@ -2,7 +2,6 @@ import { useArabicSelection } from '@/ui/hooks/useArabicSelection';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { setNarrativeRichText, type NarrativeKey } from '@/core/narrative';
 import type { RichText } from '@/core/richText';
-import { useLexicon } from '@/ui/hooks/useLexicon';
 import { isPatientReady, type PatientInfo } from '@/core/report';
 import { fitNarratives } from '@/core/template/layout';
 import { NARRATIVE_BOXES } from '@/core/template/geometry';
@@ -31,8 +30,6 @@ export function App(): JSX.Element {
   const language = state.settings.language;
   const rtl = isRtl(language);
   useArabicSelection();
-  // One shared, learned vocabulary for both narrative editors.
-  const wordAssist = useLexicon();
   const [searchOpen, setSearchOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
@@ -165,6 +162,19 @@ export function App(): JSX.Element {
           </div>
         </div>
 
+        {/* Editor actions live in the top bar itself: one bar, no second row. */}
+        {view === 'editor' && report ? (
+          <EditorActions
+            language={language}
+            dirty={state.dirty}
+            busy={state.busy}
+            imageScale={state.settings.imageScale}
+            onBack={handleBack}
+            onExportImage={handleExportImage}
+            onPrint={handlePrint}
+          />
+        ) : null}
+
         <div className="header-tools">
           <button
             type="button"
@@ -269,16 +279,6 @@ export function App(): JSX.Element {
 
         {view === 'editor' && report ? (
           <div className="editor">
-            <ActionBar
-              language={language}
-              dirty={state.dirty}
-              busy={state.busy}
-              imageScale={state.settings.imageScale}
-              onBack={handleBack}
-              onExportImage={handleExportImage}
-              onPrint={handlePrint}
-            />
-
             <div className="editor-grid">
               <div className="editor-page">
                 <EditableSheet
@@ -291,21 +291,10 @@ export function App(): JSX.Element {
                   onPatientChange={updatePatient}
                   onFindingChange={updateFindingValue}
                   onNarrativeChange={updateNarrative}
-                  wordAssist={wordAssist}
+                  platformKind={platform.kind}
                 />
               </div>
             </div>
-
-            {/* Repeated at the end so the same buttons are reachable after scrolling. */}
-            <ActionBar
-              language={language}
-              dirty={state.dirty}
-              busy={state.busy}
-              imageScale={state.settings.imageScale}
-              onBack={handleBack}
-              onExportImage={handleExportImage}
-              onPrint={handlePrint}
-            />
 
             {/*
               Print layer: the fully painted A4 page, hidden on screen and the
@@ -432,7 +421,7 @@ function NoticeDialog({ message, closeLabel, onClose }: NoticeDialogProps): JSX.
   );
 }
 
-interface ActionBarProps {
+interface EditorActionsProps {
   readonly language: 'en' | 'ar';
   readonly dirty: boolean;
   readonly busy: boolean;
@@ -443,15 +432,16 @@ interface ActionBarProps {
 }
 
 /**
- * The single row of actions: back, save-state chip, then the two icon buttons —
- * export image and print. There is no save button: saving happens automatically
- * the moment either button is pressed. Both stay pressable at all times; if the
- * patient name and age are missing the press says so instead of exporting.
+ * The editor's own actions, merged into the top bar (one bar, no second row):
+ * back, the save-state chip, then the two icon buttons — export image and
+ * print. There is no save button: saving happens automatically the moment
+ * either button is pressed. Both stay pressable at all times; if the patient
+ * name and age are missing the press says so instead of exporting.
  */
-function ActionBar(props: ActionBarProps): JSX.Element {
+function EditorActions(props: EditorActionsProps): JSX.Element {
   const { language, dirty, busy, imageScale } = props;
   return (
-    <div className="action-bar" role="toolbar" aria-label={language === 'ar' ? 'إجراءات' : 'Actions'}>
+    <div className="editor-actions" role="toolbar" aria-label={language === 'ar' ? 'إجراءات' : 'Actions'}>
       <button type="button" className="button ghost small" onClick={props.onBack}>
         ← {t('back', language)}
       </button>
@@ -459,7 +449,7 @@ function ActionBar(props: ActionBarProps): JSX.Element {
         {dirty ? t('unsaved', language) : t('saved', language)}
       </span>
 
-      <div className="spacer" />
+      <span className="spacer" aria-hidden="true" />
 
       {/* Download-arrow icon only: same export, no label. */}
       <button
