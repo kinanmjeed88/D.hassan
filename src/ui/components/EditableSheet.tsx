@@ -25,6 +25,7 @@ import {
 } from '@/core/template/geometry';
 import { clinicImageCache, subscribeToClinicImages } from '@/services/clinicImage';
 import { toLatinDigits } from '@/core/digits';
+import { convertEntryKeys } from '@/core/keymap';
 import { FIXED_CONCLUSION_SUGGESTIONS } from '@/data/conclusions';
 import type { PlatformKind } from '@/platform/types';
 import type { Language } from '@/ui/i18n';
@@ -183,6 +184,16 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
   // physician are always Arabic, while the age, the measurements and both
   // narratives are always English. Android keeps the content-derived direction.
   const desktop = platformKind === 'desktop';
+  /**
+   * The Arabic identity fields: every Latin letter typed on an English
+   * keyboard is folded to the Arabic (101) key at the same position, so the
+   * name comes out Arabic whatever the keyboard is — while every digit folds
+   * to its Latin form, because numbers are always English.
+   */
+  const arabicNameEntry = useCallback(
+    (value: string): string => toLatinDigits(convertEntryKeys(value, 'ar').text),
+    [],
+  );
   /** Identity fields are written from the right in Arabic. */
   const isArabicEntry = (key: HotspotKey): boolean => key === 'patient.name' || key === 'patient.referredBy';
   /** Age and measurements are captured in English digits. */
@@ -275,12 +286,13 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
         onFindingChange(key.slice('field.'.length), desktop ? toLatinDigits(value) : value);
         return;
       }
-      if (key === 'patient.name') onPatientChange({ name: value });
+      if (key === 'patient.name') onPatientChange({ name: desktop ? arabicNameEntry(value) : value });
       else if (key === 'patient.age') onPatientChange({ age: desktop ? toLatinDigits(value) : value });
-      else if (key === 'patient.referredBy') onPatientChange({ referredBy: value });
+      else if (key === 'patient.referredBy')
+        onPatientChange({ referredBy: desktop ? arabicNameEntry(value) : value });
       else if (key === 'patient.studyDate') onPatientChange({ studyDate: value });
     },
-    [desktop, onFindingChange, onPatientChange],
+    [arabicNameEntry, desktop, onFindingChange, onPatientChange],
   );
 
   // One reader for both layers: the printed value and the input agree by

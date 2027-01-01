@@ -39,7 +39,12 @@ explains exactly what is missing.
 On Android and in the browser every entry keeps its content-derived direction. On **Windows** the
 entry language is fixed by design: the patient name and the referring physician are always written
 in Arabic, while the age, the measurements, the report and the conclusion are always written in
-English — and Arabic-Indic/Persian digits (٠١٢ / ۰۱۲) are folded to Latin digits as they are typed.
+English — whatever keyboard layout is active. Every character typed since the last edit is folded
+to the script its field demands using the official Windows **Arabic (101) positional layout** (the
+key printed "Q" types ض in Arabic and q in English, so each side is folded to what the other layout
+would have typed); Arabic-Indic/Persian digits (٠١٢ / ۰۱۲) and the Arabic decimal marker fold to
+Latin digits as they are typed. Content already written in a box is never rewritten — only newly
+typed or pasted characters are folded.
 
 The printed sheet itself: all framed fields — the patient boxes, the `Parameter Values` table and
 the two narrative boxes — have oval corners, the conclusion box is one third deeper than the
