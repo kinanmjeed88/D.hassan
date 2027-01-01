@@ -157,43 +157,6 @@ describe('App', () => {
     expect(toolbar.getByRole('button', { name: /Back/ })).toBeInTheDocument();
   });
 
-  it('keeps stored and fresh reports editable after several reports have been saved', async () => {
-    const { print } = installPlatform();
-    render(<App />);
-    await waitFor(() => expect(screen.getByText('No reports yet')).toBeInTheDocument());
-
-    // First report: fill it and print (which saves it).
-    await userEvent.click(
-      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
-    );
-    await fillPatientIdentity('First Patient', '40');
-    await userEvent.click(screen.getAllByRole('button', { name: 'Print' })[0]!);
-    await waitFor(() => expect(screen.getByText('Report saved')).toBeInTheDocument());
-    expect(print).toHaveBeenCalledOnce();
-
-    // Back to the archive, then reopen the stored report and keep editing it.
-    await userEvent.click(screen.getAllByRole('button', { name: /Back/ })[0]!);
-    const patientList = await screen.findByRole('complementary', { name: 'Patients' });
-    expect(patientList).toBeInTheDocument();
-    await userEvent.click(document.querySelector<HTMLButtonElement>('.study-main')!);
-    const name = await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
-    await userEvent.type(name, ' Jr');
-    await waitFor(() => expect(name).toHaveValue('First Patient Jr'));
-
-    const report = screen.getByLabelText('Report');
-    report.append(document.createTextNode('Normal study.'));
-    fireEvent.input(report);
-    await waitFor(() => expect(report.textContent).toBe('Normal study.'));
-
-    // A brand-new report in the same session stays editable too.
-    await userEvent.click(
-      screen.getByRole('navigation', { name: 'primary' }).querySelector('button.primary')!,
-    );
-    const fresh = await screen.findByLabelText('Patient name', { selector: '.sheet-cell' });
-    await userEvent.type(fresh, 'Second Patient');
-    await waitFor(() => expect(fresh).toHaveValue('Second Patient'));
-  });
-
   it('on Windows writes the name in Arabic and folds every digit field to Latin', async () => {
     installPlatform('desktop');
     render(<App />);

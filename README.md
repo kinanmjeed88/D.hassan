@@ -42,13 +42,9 @@ in Arabic, while the age, the measurements, the report and the conclusion are al
 English — whatever keyboard layout is active. Every character typed since the last edit is folded
 to the script its field demands using the official Windows **Arabic (101) positional layout** (the
 key printed "Q" types ض in Arabic and q in English, so each side is folded to what the other layout
-would have typed); with Shift or CapsLock held the folded letters come out capital (LV, US, …),
-since the Arabic layout itself ignores CapsLock. Arabic-Indic/Persian digits (٠١٢ / ۰۱۲) and the
-Arabic decimal marker fold to Latin digits as they are typed. Content already written in a box is
-never rewritten — only newly typed or pasted characters are folded. After a native print/save
-dialog closes, the keyboard focus is handed back to the page so typing keeps working without an
-app restart, and the writing view gives the sheet every spare pixel of the window while keeping
-the whole A4 page visible.
+would have typed); Arabic-Indic/Persian digits (٠١٢ / ۰۱۲) and the Arabic decimal marker fold to
+Latin digits as they are typed. Content already written in a box is never rewritten — only newly
+typed or pasted characters are folded.
 
 The printed sheet itself: all framed fields — the patient boxes, the `Parameter Values` table and
 the two narrative boxes — have oval corners, the conclusion box is one third deeper than the
