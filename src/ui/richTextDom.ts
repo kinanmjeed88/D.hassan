@@ -88,30 +88,7 @@ function parseScale(value: string, basePx = 16): number | null {
  *
  * Line breaks live in the DOM as `<br>` elements and come back as `\n`; a
  * literal newline inside a text node (some IMEs produce one) reads the same.
- * Block boundaries (`div`/`p` — what the browser or an IME inserts for its own
- * Enter key) read as `\n` too, so a native break is captured instead of losing
- * the line.
  */
-const BLOCK_TAGS = new Set([
-  'DIV',
-  'P',
-  'LI',
-  'UL',
-  'OL',
-  'SECTION',
-  'ARTICLE',
-  'H1',
-  'H2',
-  'H3',
-  'H4',
-  'H5',
-  'H6',
-]);
-
-function isBreakElement(node: Node): boolean {
-  return node.nodeType === Node.ELEMENT_NODE && (node as HTMLElement).tagName === 'BR';
-}
-
 export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FORMAT): RichText {
   let text = '';
   const formats: TextFormat[] = [];
@@ -122,30 +99,18 @@ export function readRichText(root: HTMLElement, inherited: TextFormat = PLAIN_FO
   };
 
   const visit = (node: Node, format: TextFormat): void => {
-    let sawContent = false;
     for (const child of Array.from(node.childNodes)) {
       if (child.nodeType === Node.TEXT_NODE) {
         append((child as Text).data, format);
-        sawContent = true;
         continue;
       }
       if (child.nodeType !== Node.ELEMENT_NODE) continue;
       const element = child as HTMLElement;
       if (element.tagName === 'BR') {
         append('\n', PLAIN_FORMAT);
-        sawContent = true;
         continue;
       }
-      if (BLOCK_TAGS.has(element.tagName) && sawContent) {
-        // Chromium's own Enter at the end of a line produces
-        // `<div>text</div><div><br></div>`: the empty block's break is already
-        // its leading <br>, so the boundary adds nothing (it would read as a
-        // doubled blank line).
-        const startsWithBreak = element.firstChild !== null && isBreakElement(element.firstChild);
-        if (!startsWithBreak) append('\n', PLAIN_FORMAT);
-      }
       visit(element, formatOfElement(element, format));
-      sawContent = true;
     }
   };
 

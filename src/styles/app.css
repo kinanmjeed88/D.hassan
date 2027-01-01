@@ -761,22 +761,9 @@ textarea {
   scrollbar-width: none;
   overflow-anchor: none;
   width: 100%;
+  max-width: 900px;
   min-width: 0;
-  /* Fill every spare pixel of the window with the sheet itself (the whole A4
-     page stays visible): no size cap — the height the window offers after the
-     top bar and the page padding is the sheet's width on paper. */
-  max-width: min(100%, calc((100svh - var(--shell-top) - 24px - var(--safe-bottom)) * 210 / 297));
-}
-
-/* The writing workspace: less chrome, more sheet. */
-.main.is-editor {
-  padding: 10px calc(14px + var(--safe-right)) 10px calc(14px + var(--safe-left));
-}
-
-/* While a report is open the top bar slimms down; --shell-top drives the
-   topbar's own height and the sheet's fit calculation, so both follow. */
-.app.editor-open {
-  --shell-top: calc(52px + var(--safe-top));
+  max-width: min(900px, calc((100svh - var(--shell-top) - 44px - var(--safe-bottom)) * 210 / 297));
 }
 .sheet-frame {
   width: 100%;

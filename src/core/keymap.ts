@@ -141,19 +141,6 @@ export interface EntryConversion {
 }
 
 /**
- * Whether the folded Latin letter comes out capital.
- *
- * English keyboards apply the Shift/CapsLock rule as XOR: either alone gives a
- * capital, both together give a lower-case letter. The Arabic (101) layout
- * ignores CapsLock entirely, so the editor reads the modifier state of the
- * keystroke and applies the English rule to what it folds — otherwise CapsLock
- * alone would never produce capitals in the English-fixed narratives.
- */
-export function capitaliseFor(shift: boolean, capsLock: boolean): boolean {
-  return shift !== capsLock;
-}
-
-/**
  * Folds `text` to the script the field demands.
  *
  * `entry: 'en'` converts Arabic-layout output to what the English layout would
@@ -221,18 +208,11 @@ export interface TypedKeyConversion {
  * Content that was already in the box (an older report, a name typed before
  * the policy existed) is never rewritten; only the newly typed/pasted region
  * is folded. Format spans are kept in sync with the shifted text.
- *
- * `capitalise` carries the Shift/CapsLock state of the keystroke: the Arabic
- * (101) layout ignores CapsLock, so its base letters arrive unshifted and the
- * folded Latin letter must be capitalised here for the clinician to get
- * capital English letters (LV, US, …). Only a single keystroke is capitalised —
- * a longer region is a paste and keeps its own casing.
  */
 export function convertTypedKeys(
   current: RichText,
   previous: string,
   entry: EntryLanguage,
-  options?: { readonly capitalise?: boolean },
 ): TypedKeyConversion {
   const text = current.text;
   let start = 0;
@@ -252,18 +232,15 @@ export function convertTypedKeys(
 
   const region = text.slice(regionStart, regionEnd);
   const conversion = convertEntryKeys(region, entry);
-  let folded = conversion.text;
-  if (options?.capitalise && region.length <= 2)
-    folded = folded.replace(/[a-z]/g, (char) => char.toUpperCase());
-  if (folded === region) return unchanged();
+  if (conversion.text === region) return unchanged();
 
-  const converted = text.slice(0, regionStart) + folded + text.slice(regionEnd);
-  const delta = folded.length - region.length;
+  const converted = text.slice(0, regionStart) + conversion.text + text.slice(regionEnd);
+  const delta = conversion.text.length - region.length;
   // A boundary inside the folded region follows the region's own offset map.
   const mapCaret = (offset: number): number => {
     if (offset <= regionStart) return offset;
     if (offset >= regionEnd) return offset + delta;
-    return regionStart + (conversion.map[Math.min(offset - regionStart, folded.length)] ?? 0);
+    return regionStart + (conversion.map[Math.min(offset - regionStart, conversion.text.length)] ?? 0);
   };
   const spans = current.spans
     .map((span: FormatSpan) => ({ ...span, start: mapCaret(span.start), end: mapCaret(span.end) }))
