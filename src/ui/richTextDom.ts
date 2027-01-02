@@ -137,6 +137,18 @@ export function patchTextInPlace(root: HTMLElement, previous: string, next: stri
   }
   if (targets.size === 0) return true;
 
+  // Replacing a character in place MOVES THE CARET: the DOM "replace data"
+  // algorithm snaps every selection boundary that sits at the END of the
+  // replaced region back to its START, and Chromium implements exactly that
+  // (Range::DidRemoveText -> BoundaryTextRemoved). The patched character is
+  // precisely the one the caret stands after — the keystroke that triggered
+  // this edit — so without an explicit restore the caret lands BEFORE the
+  // letter: at the beginning of the word (the keymap fold patches every
+  // typed character) or of the sentence (line-start capitalisation patches
+  // the first one). The next keystroke then inserts in front of it. Capture
+  // the selection and put it back once the nodes are patched in place.
+  const caret = selectionOffsets(root);
+
   let offset = 0;
   let patched = 0;
   const visit = (node: Node): void => {
@@ -166,7 +178,10 @@ export function patchTextInPlace(root: HTMLElement, previous: string, next: stri
   };
 
   visit(root);
-  return patched === targets.size;
+
+  const complete = patched === targets.size;
+  if (complete && caret) setSelectionOffsets(root, caret.start, caret.end);
+  return complete;
 }
 
 /** Character offsets of the current selection, when it lives inside `root`. */
