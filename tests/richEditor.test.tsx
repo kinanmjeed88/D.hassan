@@ -211,6 +211,22 @@ describe('rich text editor', () => {
     expect(editor.firstChild).toBe(node);
   });
 
+  it('keeps the caret after the first letter of a line it capitalises', () => {
+    const { editor } = renderEditor(richTextOf(''));
+    fireEvent.focus(editor);
+    editor.append(document.createTextNode('n'));
+    // The caret stands right after the freshly typed letter — exactly at the
+    // end boundary of the region the capitalisation patches. The DOM
+    // "replace data" rule snaps such a boundary back to the region START, so
+    // without the explicit restore the caret lands before the letter: the
+    // beginning of the sentence (reported on device on both platforms).
+    select(editor, 1, 1);
+    fireEvent.input(editor);
+
+    expect(editor.textContent).toBe('N');
+    expect(selectionOffsets(editor)).toEqual({ start: 1, end: 1 });
+  });
+
   it('moves to a new line with a single Enter', () => {
     const { editor, onChange } = renderEditor(richTextOf('Normal lv size'));
     fireEvent.focus(editor);
@@ -396,6 +412,40 @@ describe('rich text editor', () => {
     view.unmount();
   });
 
+  it('keeps the caret after every folded character, so the word builds in order', () => {
+    // The Windows fold patches EVERY typed character in place; each patch is a
+    // DOM "replace data" whose replaced region ends exactly at the caret. The
+    // spec (and Chromium) snaps such a caret back to the region start, so
+    // without the explicit restore every letter lands BEFORE the previous one
+    // — the caret permanently parked at the beginning of the word.
+    const view = render(
+      <RichTextEditor
+        value={richTextOf('')}
+        language="en"
+        placeholder="Report findings"
+        ariaLabel="Report"
+        entryLanguage="en"
+        onChange={vi.fn()}
+      />,
+    );
+    const editor = screen.getByLabelText('Report');
+    fireEvent.focus(editor);
+
+    const typeKey = (char: string): void => {
+      editor.append(document.createTextNode(char));
+      select(editor, editor.textContent!.length, editor.textContent!.length);
+      fireEvent.input(editor);
+    };
+    // What an Arabic keyboard types for the keys N-o-r.
+    typeKey('ى');
+    typeKey('خ');
+    typeKey('ق');
+
+    expect(editor.textContent).toBe('Nor');
+    expect(selectionOffsets(editor)).toEqual({ start: 3, end: 3 });
+    view.unmount();
+  });
+
   it('never rewrites content that was already in the box', () => {
     const onChange = vi.fn();
     const view = render(
@@ -538,6 +588,30 @@ describe('rich text dom bridge', () => {
     expect(root.lastChild).toBe(second);
     expect((second as Text).data).toBe('Cd');
     expect(root.textContent).toBe('abCd');
+  });
+
+  it('restores the caret that sits at the end of the patched character', () => {
+    // The DOM "replace data" algorithm snaps a boundary at offset+count back
+    // to offset; patchTextInPlace must put the selection back afterwards.
+    const root = document.createElement('div');
+    root.innerHTML = 'h';
+    document.body.append(root);
+    setSelectionOffsets(root, 1, 1);
+
+    expect(patchTextInPlace(root, 'h', 'H')).toBe(true);
+    expect(selectionOffsets(root)).toEqual({ start: 1, end: 1 });
+    root.remove();
+  });
+
+  it('restores a non-collapsed selection across an in-place patch', () => {
+    const root = document.createElement('div');
+    root.innerHTML = 'ab';
+    document.body.append(root);
+    setSelectionOffsets(root, 1, 2);
+
+    expect(patchTextInPlace(root, 'ab', 'Ab')).toBe(true);
+    expect(selectionOffsets(root)).toEqual({ start: 1, end: 2 });
+    root.remove();
   });
 
   it('reports failure for a non-length-preserving change and nothing for a no-op', () => {
