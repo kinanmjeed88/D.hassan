@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { EditableSheet } from '@/ui/components/EditableSheet';
 import { setSelectionOffsets } from '@/ui/richTextDom';
 import type { RichText } from '@/core/richText';
@@ -128,6 +128,20 @@ describe('EditableSheet', () => {
     expect(name.getAttribute('dir')).toBe('auto');
     fireEvent.change(name, { target: { value: 'أحمد علي' } });
     expect(firstArg<{ name: string }>(props.onPatientChange).name).toBe('أحمد علي');
+  });
+
+  it('on Android marks the frame so the sheet is laid out in real coordinates', () => {
+    // The Android shell swaps the CSS `transform: scale()` for `zoom`: inside a
+    // transformed editable Chromium's mobile IME parks the caret on the wrong
+    // side of the word and drops Backspace, in every field on the sheet.
+    mount({ platformKind: 'android' });
+    expect(document.querySelector('.sheet-frame.is-android')).toBeTruthy();
+
+    cleanup();
+
+    // Every other shell keeps the transform.
+    mount({ platformKind: 'desktop' });
+    expect(document.querySelector('.sheet-frame.is-android')).toBeNull();
   });
 
   it('on Windows fixes the entry direction and language of the identity fields', () => {

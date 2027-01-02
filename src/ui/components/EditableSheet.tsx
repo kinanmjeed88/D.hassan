@@ -336,7 +336,7 @@ export function EditableSheet(props: EditableSheetProps): JSX.Element {
 
   return (
     <div
-      className="sheet-frame"
+      className={`sheet-frame${platformKind === 'android' ? ' is-android' : ''}`}
       ref={frameRef}
       style={{ aspectRatio: `${TEMPLATE_WIDTH} / ${hotspots.pageHeight}` }}
     >

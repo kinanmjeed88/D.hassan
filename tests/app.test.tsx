@@ -274,7 +274,10 @@ describe('App', () => {
     expect(screen.getByLabelText('Patient name', { selector: '.sheet-cell' })).toHaveValue(full);
   });
 
-  it('deletes the selected Arabic ending including marks', async () => {
+  it('deletes the selected Arabic ending including marks on desktop', async () => {
+    // The interception is a Windows-shell behaviour: it must stay off on
+    // Android, where the IME misreports selections around compositions.
+    installPlatform('desktop');
     render(<App />);
     await screen.findByText('No reports yet');
     await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
@@ -289,5 +292,22 @@ describe('App', () => {
     );
     expect(field).toHaveValue('حسن ');
     expect(field.selectionStart).toBe(4);
+  });
+
+  it('outside desktop leaves Arabic selection deletes to the keyboard', async () => {
+    render(<App />);
+    await screen.findByText('No reports yet');
+    await userEvent.click(screen.getByRole('navigation').querySelector('button.primary')!);
+    const field = (await screen.findByLabelText('Patient name', {
+      selector: '.sheet-cell',
+    })) as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'حسن عليّ' } });
+    field.setSelectionRange(4, 7, 'backward');
+    fireEvent(
+      field,
+      new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }),
+    );
+    // Not intercepted: the Android keyboard owns the deletion.
+    expect(field).toHaveValue('حسن عليّ');
   });
 });
