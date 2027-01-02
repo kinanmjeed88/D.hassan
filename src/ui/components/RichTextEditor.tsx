@@ -283,6 +283,16 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
     // the model never has to know about <div>/<br> structures.
     if (event.key === 'Enter') {
       event.preventDefault();
+      // Route the break through the browser's OWN editing pipeline: it paints
+      // the caret on the new line, keeps undo working, and leaves the
+      // keyboard's view of the field coherent. The manual node surgery placed
+      // the caret inside an empty text node that Chromium gives no line box —
+      // the new line never rendered, so the first press looked dead until a
+      // second one laid a real line out.
+      if (typeof document.execCommand === 'function' && document.execCommand('insertLineBreak')) {
+        sync();
+        return;
+      }
       insertPlainText('\n');
       sync();
     }

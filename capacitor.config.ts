@@ -13,7 +13,13 @@ const config: CapacitorConfig = {
   android: {
     allowMixedContent: false,
     // The app is fully offline: no external origin is ever loaded.
-    captureInput: true,
+    //
+    // `captureInput` must stay ABSENT (default false). When it is true,
+    // CapacitorWebView hands the keyboard a bare BaseInputConnection instead
+    // of the WebView's own: no composing model, no bidi model, no
+    // deleteSurroundingText — Backspace then deletes nothing in EVERY field
+    // (only inside the app; browsers and other apps never take that path),
+    // and Arabic composing desyncs. tests/androidShellConfig.test.ts pins it.
     webContentsDebuggingEnabled: false,
   },
   server: {
