@@ -300,12 +300,26 @@ export function RichTextEditor(props: RichTextEditorProps): JSX.Element {
       // break lands in the DOM and `readRichText` reads block boundaries as new
       // lines, so fighting the keyboard here would lose the break.
       if (composingRef.current || event.nativeEvent.isComposing) return;
+      // One press, one new line. The browser's default break is cancelled and
+      // re-created through its OWN editing pipeline: `insertLineBreak` paints
+      // the caret on the new line, keeps undo working, and leaves the
+      // keyboard's view of the field coherent. The model rewrite below places
+      // the caret inside an empty text node after the trailing break —
+      // Chromium gives that no line box, so the new line never rendered and
+      // the first press looked dead until a second one laid a real line out
+      // (the reported "the second Enter works"). Engines without execCommand
+      // (jsdom) take the model path, which stays as the contract-tested
+      // fallback.
+      event.preventDefault();
+      if (typeof document.execCommand === 'function' && document.execCommand('insertLineBreak')) {
+        sync();
+        return;
+      }
       // One press, one new line — decided by the model, never by the browser:
       // the break is inserted into the text at the caret and the DOM is
       // rewritten from the model with the caret on the new line. This works
       // even where a DOM-level insertion silently fails (a selection the
       // browser just rebuilt, a trailing break, a scaled surface).
-      event.preventDefault();
       const editor = editorRef.current;
       if (!editor) return;
       const current = readRichText(editor);
