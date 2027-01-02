@@ -778,6 +778,19 @@ textarea {
   width: var(--paper-width, 100%);
   transform: scale(var(--paper-scale, 1));
 }
+/*
+ * Android edits the sheet in REAL layout coordinates: `zoom` keeps the exact
+ * same visual size as the `transform: scale()` above, but Chromium's Android
+ * IME misreports the caret and the surrounding text inside a *transformed*
+ * editable surface — the caret lands on the opposite side of the word and
+ * Backspace deletes nothing (both reported on device). Under `zoom` the
+ * keyboard talks to genuinely laid-out fields, so the caret and deletion
+ * behave. Windows/desktop keeps the transform, which Chromium handles fine.
+ */
+.sheet-frame.is-android .sheet {
+  transform: none;
+  zoom: var(--paper-scale, 1);
+}
 @media print {
   .sheet-frame {
     width: 100% !important;

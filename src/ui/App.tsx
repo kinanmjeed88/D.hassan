@@ -29,7 +29,7 @@ export function App(): JSX.Element {
   const { state, actions } = useStudio({ platform });
   const language = state.settings.language;
   const rtl = isRtl(language);
-  useArabicSelection();
+  useArabicSelection(platform.kind === 'desktop');
   const [searchOpen, setSearchOpen] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [view, setView] = useState<View>('archive');
